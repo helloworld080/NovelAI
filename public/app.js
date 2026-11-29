@@ -383,7 +383,11 @@ async function doRefreshBalance() {
 }
 function startBalancePolling() {
   refreshBalance();
+  // Re-check often while a restart is pending, and right away when you come back to the page.
   setInterval(() => { if (!document.hidden) loadConfig(); }, 60000);
+  setInterval(() => { if (!document.hidden && restartPending) loadConfig(); }, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadConfig(); });
+  window.addEventListener('focus', () => loadConfig());
   setInterval(() => { if (!document.hidden) refreshBalance(); }, BALANCE_POLL_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBalance(); });
   window.addEventListener('focus', refreshBalance);
@@ -607,6 +611,30 @@ async function importFromImage(file) {
 }
 
 // ---------- wiring ----------
+// Banner: "needs a restart" while the PC runs an old copy; once it has restarted, offer a page reload
+// (the page itself may have been updated too).
+let restartPending = false;
+function updateRestartBanner() {
+  const b = $('restartBanner');
+  if (config.signedIn === undefined) return; // couldn't reach the app (e.g. mid-restart): keep as is
+  if (config.needsRestart) {
+    restartPending = true;
+    b.dataset.mode = 'restart';
+    b.innerHTML = 'NAI Studio was updated, but the old version is still running, so some changes won\'t work yet. '
+      + '<strong>Close the NAI Studio window on your PC and start it again</strong> (or just use your Start NAI Studio shortcut).';
+    b.classList.remove('hidden', 'ok');
+  } else if (restartPending) {
+    restartPending = false;
+    b.dataset.mode = 'reload';
+    b.innerHTML = 'NAI Studio has restarted with the updates. <button type="button" id="reloadPage" class="small">Reload this page</button>';
+    b.classList.remove('hidden');
+    b.classList.add('ok');
+    $('reloadPage').addEventListener('click', () => location.reload());
+  } else if (b.dataset.mode !== 'reload') {
+    b.classList.add('hidden');
+  }
+}
+
 async function loadConfig() {
   try { config = await (await fetch('/api/config')).json(); } catch { config = {}; }
   hasServerToken = Boolean(config.hasServerToken);
@@ -615,7 +643,7 @@ async function loadConfig() {
   else if (!config.isLocal && hasServerToken) hint.textContent = "Your PC is sharing its NovelAI token, so you don't need to enter one here. A token entered here is used instead on this device.";
   $('shareTokenRow').classList.toggle('hidden', !config.isLocal || Boolean(config.envToken));
   $('shareToken').checked = Boolean(config.sharedToken);
-  $('restartBanner').classList.toggle('hidden', !config.needsRestart);
+  updateRestartBanner();
 }
 
 async function init() {
