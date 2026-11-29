@@ -26,7 +26,7 @@ Double-click instead of typing commands:
 - **`Start NAI Studio (Phone).cmd`**: same, with phone access on (the window shows the phone address and access code).
 
 Keep the window open while you use the app; close it to stop. Starting it again while it's running just opens the browser.
-You can make shortcuts to these anywhere (right-click → *Show more options* → *Create shortcut*); `public/icon.ico` is the app icon.
+Double-click **`Make shortcuts.cmd`** once to get shortcuts with the app icon (in `Desktop\Folders\Launchers` if you have that folder, otherwise on the Desktop).
 
 ## Use it on your phone
 
