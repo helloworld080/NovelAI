@@ -126,7 +126,15 @@ async function handleBalance(req, res) {
     headers: { Authorization: `Bearer ${token}` },
   });
   const text = await upstream.text();
-  if (!upstream.ok) return sendJson(res, upstream.status, { error: `NovelAI returned ${upstream.status}: ${text.slice(0, 500)}` });
+  if (!upstream.ok) {
+    let message = text.slice(0, 500);
+    try {
+      const e = JSON.parse(text);
+      message = e.message || e.error || message;
+    } catch {}
+    if (upstream.status === 401) message += ' (check your API token in Settings)';
+    return sendJson(res, upstream.status, { error: `NovelAI returned ${upstream.status}: ${message}` });
+  }
   const j = JSON.parse(text);
   const steps = j.trainingStepsLeft || {};
   sendJson(res, 200, {

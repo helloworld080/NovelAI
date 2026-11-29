@@ -10,7 +10,10 @@
   <header class="topbar">
     <h1>NAI Diffusion Studio</h1>
     <div class="topbar-right">
-      <span id="balance" class="pill" title="Anlas balance">Anlas: –</span>
+      <span class="bal-wrap">
+        <span id="balance" class="pill" title="Anlas balance" aria-live="polite"><span class="bal-dot"></span>Anlas: <span class="bal-value">–</span></span>
+        <span id="balanceDelta" class="bal-delta" aria-hidden="true"></span>
+      </span>
       <button id="settingsBtn" class="ghost" type="button">Settings</button>
     </div>
   </header>

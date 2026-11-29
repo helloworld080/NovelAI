@@ -110,14 +110,66 @@ function authHeaders() {
   const t = store.get('nai.token', '');
   return t ? { 'X-NAI-Token': t } : {};
 }
+// ---------- live Anlas balance ----------
+const BALANCE_POLL_MS = 15000;
+let lastAnlas = null;
+let balanceInFlight = false;
+let lastBalanceError = '';
+
+function renderBalance(text, state, title) {
+  const el = $('balance');
+  el.querySelector('.bal-value').textContent = text;
+  el.classList.toggle('error', state === 'error');
+  el.title = title || 'Anlas balance (updates automatically)';
+}
+function showBalanceDelta(diff) {
+  const d = $('balanceDelta');
+  d.textContent = (diff > 0 ? '+' : '−') + Math.abs(diff).toLocaleString();
+  d.className = 'bal-delta ' + (diff > 0 ? 'up' : 'down');
+  void d.offsetWidth; // restart animation
+  d.classList.add('show');
+  clearTimeout(showBalanceDelta.t);
+  showBalanceDelta.t = setTimeout(() => d.classList.remove('show'), 2600);
+}
 async function refreshBalance() {
-  if (!hasServerToken && !store.get('nai.token', '')) { $('balance').textContent = 'Anlas: –'; return; }
+  if (!hasServerToken && !store.get('nai.token', '')) {
+    lastAnlas = null;
+    renderBalance('–', 'empty', 'No token yet: open Settings and save your NovelAI token');
+    return;
+  }
+  if (balanceInFlight) return;
+  balanceInFlight = true;
+  $('balance').classList.add('loading');
   try {
     const r = await fetch('/api/balance', { headers: authHeaders() });
-    const j = await r.json();
-    $('balance').textContent = r.ok ? `Anlas: ${j.anlas.toLocaleString()}` : 'Anlas: ?';
-    $('balance').title = r.ok ? `Tier ${j.tier}${j.active ? '' : ' (inactive)'}` : j.error;
-  } catch { $('balance').textContent = 'Anlas: ?'; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    if (lastAnlas !== null && j.anlas !== lastAnlas) showBalanceDelta(j.anlas - lastAnlas);
+    lastAnlas = j.anlas;
+    lastBalanceError = '';
+    renderBalance(j.anlas.toLocaleString(), 'ok',
+      `Tier ${j.tier}${j.active ? '' : ' (inactive)'} · updated ${new Date().toLocaleTimeString()}`);
+  } catch (e) {
+    const msg = e instanceof TypeError ? 'Cannot reach the local server. Is npm start still running?' : e.message;
+    renderBalance('?', 'error', msg);
+    // Show the reason on the page once, not only in the tooltip.
+    if (msg !== lastBalanceError) setStatus(`Couldn't load Anlas: ${escapeHtml(msg)}`, true);
+    lastBalanceError = msg;
+  } finally {
+    balanceInFlight = false;
+    $('balance').classList.remove('loading');
+  }
+}
+function startBalancePolling() {
+  refreshBalance();
+  setInterval(() => { if (!document.hidden) refreshBalance(); }, BALANCE_POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBalance(); });
+  window.addEventListener('focus', refreshBalance);
+}
+function refreshBalanceAfterGeneration() {
+  // NovelAI can take a moment to deduct, so check now and again shortly after.
+  refreshBalance();
+  setTimeout(refreshBalance, 3000);
 }
 
 function setStatus(html, isError = false) {
@@ -176,7 +228,7 @@ async function generate(ev) {
     if (history.length > 60) history.pop();
     showEntry(entry);
     renderHistory();
-    refreshBalance();
+    refreshBalanceAfterGeneration();
   } catch (e) {
     setStatus(escapeHtml(e.message), true);
   } finally {
@@ -259,7 +311,7 @@ async function init() {
   try { hasServerToken = (await (await fetch('/api/config')).json()).hasServerToken; } catch {}
   if (hasServerToken) $('tokenHint').textContent = 'The server already has NAI_TOKEN set. A token entered here overrides it for this browser.';
   $('token').value = store.get('nai.token', '');
-  refreshBalance();
+  startBalancePolling();
 
   $('genForm').addEventListener('submit', generate);
   $('genForm').addEventListener('input', () => { syncUi(); saveState(); });

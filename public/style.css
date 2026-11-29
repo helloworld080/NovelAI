@@ -38,6 +38,21 @@ body {
 .topbar h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
 .topbar-right { display: flex; gap: 10px; align-items: center; }
 .pill { font-size: 12px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); }
+#balance { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+#balance .bal-value { color: var(--text); font-weight: 600; }
+#balance.error { border-color: var(--danger); color: var(--danger); }
+#balance.error .bal-value { color: var(--danger); }
+.bal-dot { width: 7px; height: 7px; border-radius: 50%; background: #2eaa5c; margin-right: 2px; }
+#balance.error .bal-dot { background: var(--danger); }
+#balance.loading .bal-dot { animation: pulse .9s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.bal-wrap { position: relative; display: inline-flex; }
+.bal-delta { position: absolute; right: 8px; top: 100%; margin-top: 2px; font-size: 12px; font-weight: 600; opacity: 0; pointer-events: none; white-space: nowrap; }
+.bal-delta.down { color: var(--danger); }
+.bal-delta.up { color: #2eaa5c; }
+.bal-delta.show { animation: delta 2.6s ease-out forwards; }
+@keyframes delta { 0% { opacity: 0; transform: translateY(-4px); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .bal-dot, .bal-delta.show { animation: none !important; } .bal-delta.show { opacity: 1; } }
 
 .layout {
   display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 16px;
