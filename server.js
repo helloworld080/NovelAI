@@ -491,6 +491,7 @@ function openInBrowser(url) {
 
 // Already running (e.g. the launcher was double-clicked twice): just open the browser.
 let takeoverTried = false;
+let wasRestart = false; // replaced a running copy: its browser tab is already open
 async function handleAlreadyRunning() {
   const url = `http://127.0.0.1:${PORT}`;
   let cfg = null;
@@ -510,6 +511,7 @@ async function handleAlreadyRunning() {
       stopped = r.ok;
     } catch {}
     if (stopped) {
+      wasRestart = true;
       await new Promise((r) => setTimeout(r, 800));
       return void server.listen(PORT, HOST); // the 'listening' callback below takes it from here
     }
@@ -553,7 +555,9 @@ if (require.main === module) {
       console.log('');
     }
     console.log('Keep this window open while you use the app. Close it to stop.');
-    if (OPEN_BROWSER) openInBrowser(local);
+    // Only open a tab on a fresh start: after a restart, the open tab reconnects by itself.
+    if (OPEN_BROWSER && !wasRestart) openInBrowser(local);
+    else if (wasRestart) console.log('Restarted. Any open NAI Studio pages keep working; refresh them to get page updates.');
   });
 }
 
