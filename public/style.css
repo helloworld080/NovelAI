@@ -172,3 +172,17 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   .topbar h1 { font-size: 14px; }
   #settingsBtn { padding-left: 10px; padding-right: 10px; }
 }
+
+/* Precise Reference */
+.ref-intro { margin: 0 0 8px; }
+.refs { display: flex; flex-direction: column; gap: 10px; }
+.refs:not(:empty) { margin-bottom: 10px; }
+.ref { display: grid; grid-template-columns: 72px 1fr; gap: 10px; align-items: start; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.ref.off { opacity: .55; }
+.ref .r-img { width: 72px; height: 108px; object-fit: contain; background: #000; border-radius: 6px; cursor: zoom-in; }
+.ref .r-controls { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ref-drop { min-height: 64px; display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 10px; }
+.ref-drop span { display: inline !important; }
+.file-btn { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font-size: 12px; }
+.file-btn:hover { border-color: var(--accent); }
+.warn { color: var(--danger); margin: 8px 0 0; }

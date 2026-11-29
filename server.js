@@ -26,7 +26,7 @@ const TRUST_LOCALHOST = process.env.TRUST_LOCALHOST !== '0'; // tests set 0 to a
 const EXTRA_HOSTS = (process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const OUTPUT_DIR = process.env.OUTPUT_DIR ? path.resolve(process.env.OUTPUT_DIR) : path.join(__dirname, 'outputs');
-const MAX_BODY = 25 * 1024 * 1024;
+const MAX_BODY = 60 * 1024 * 1024; // room for a base image plus several reference images
 const USER_AGENT = 'nai-diffusion-studio/0.1 (+local)';
 
 const MIME = {

@@ -352,3 +352,34 @@ test('estimateAnlas follows NovelAI free-image rules for Opus', () => {
   // brackets come from NovelAI: honour a bigger allowance if reported
   assert.equal(estimateAnlas({ ...v5, nSamples: 2, freeLimits: [{ resolution: 1048576, maxPrompts: 2 }] }).total, 0);
 });
+
+test('buildPayload sends Precise Reference images', () => {
+  const refs = [
+    { image: 'data:image/png;base64,AAAA', type: 'character', strength: 3, fidelity: 0.2 },
+    { image: 'BBBB', type: 'nonsense', strength: 9 },
+    { image: 'CCCC', enabled: false },
+  ];
+  const p = buildPayload({ prompt: 'x', model: 'nai-diffusion-5-full', references: refs }).parameters;
+  assert.deepEqual(p.director_reference_images, ['AAAA', 'BBBB']);
+  assert.deepEqual(p.director_reference_descriptions.map((d) => d.caption.base_caption), ['character', 'character&style']);
+  assert.deepEqual(p.director_reference_strength_values, [3, 5]); // V5: 0–5
+  assert.deepEqual(p.director_reference_secondary_strength_values, [0, 0]); // no fidelity on V5
+  assert.deepEqual(p.director_reference_information_extracted, [1, 1]);
+
+  const q = buildPayload({ prompt: 'x', model: 'nai-diffusion-4-5-curated', references: [{ image: 'AAAA', strength: 3, fidelity: 0.25 }] }).parameters;
+  assert.deepEqual(q.director_reference_strength_values, [1]); // V4.5: 0–1
+  assert.deepEqual(q.director_reference_secondary_strength_values, [0.75]); // 1 - fidelity
+
+  assert.equal(buildPayload({ prompt: 'x' }).parameters.director_reference_images, undefined);
+  assert.throws(() => buildPayload({ prompt: 'x', model: 'nai-diffusion-4-full', references: [{ image: 'AAAA' }] }), /V4\.5 and V5/);
+  assert.throws(() => buildPayload({ prompt: 'x', references: [{ image: 'not base64!' }] }), /reference image 1/);
+});
+
+test('references add 5 Anlas each per image, even on free Opus images', () => {
+  const { estimateAnlas } = require('../public/anlas');
+  const base = { model: 'nai-diffusion-4-5-full', width: 1024, height: 1024, steps: 28 };
+  assert.equal(estimateAnlas({ ...base, nSamples: 1, opus: true, references: 1 }).total, 5); // SDK: 5
+  const e = estimateAnlas({ ...base, nSamples: 2, references: 2 });
+  assert.equal(e.referenceAnlas, 20);
+  assert.equal(e.total, 60); // SDK: 40 + 20
+});

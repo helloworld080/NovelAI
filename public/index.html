@@ -138,6 +138,17 @@
         <label class="check"><input id="variety" type="checkbox" /> Variety+</label>
       </details>
 
+      <details class="section" id="refSection">
+        <summary>Precise Reference <span id="refCount" class="muted"></span></summary>
+        <p class="muted small ref-intro">Add a picture of a character or a style, and new images will follow it. Works with V4.5 and V5. Each reference adds 5 Anlas per image.</p>
+        <div id="refs" class="refs"></div>
+        <div id="refDrop" class="base-image empty ref-drop">
+          <span class="muted">Drop images here or</span>
+          <label class="ghost small file-btn">Choose files<input id="refFile" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden /></label>
+        </div>
+        <p id="refModelWarn" class="small warn hidden">Precise Reference needs a V4.5 or V5 model. Pick one under Model, or the references are ignored.</p>
+      </details>
+
       <details class="section" id="i2iSection">
         <summary>Image to image</summary>
         <div id="baseImageWrap" class="base-image empty">
@@ -195,6 +206,29 @@
       </div>
     </form>
   </dialog>
+
+  <template id="refTpl">
+    <div class="ref">
+      <img class="r-img" alt="Reference image" />
+      <div class="r-controls">
+        <div class="row">
+          <label class="field compact"><span>Type</span>
+            <select class="r-type">
+              <option value="character&amp;style">Character &amp; Style</option>
+              <option value="character">Character</option>
+              <option value="style">Style</option>
+            </select>
+          </label>
+          <label class="check small"><input type="checkbox" class="r-enabled" checked /> On</label>
+          <button type="button" class="ghost small r-remove">Remove</button>
+        </div>
+        <label class="field"><span>Strength <output class="r-strength-out">1</output></span>
+          <input class="r-strength" type="range" min="0" max="5" step="0.05" value="1" /></label>
+        <label class="field r-fid-wrap"><span>Fidelity <output class="r-fidelity-out">1</output></span>
+          <input class="r-fidelity" type="range" min="0" max="1" step="0.05" value="1" /></label>
+      </div>
+    </div>
+  </template>
 
   <template id="charTpl">
     <div class="char">

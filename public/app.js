@@ -48,6 +48,7 @@ function syncUi() {
   const n = document.querySelectorAll('#characters .char').length;
   $('charCount').textContent = n ? `(${n})` : '';
   document.querySelectorAll('#characters .c-pos').forEach((el) => el.classList.toggle('hidden', !$('useCoords').checked));
+  syncRefs();
   updateCost();
 }
 
@@ -67,6 +68,7 @@ function currentEstimate() {
     opus: isOpus,
     freeLimits,
     usage: opusUsage,
+    references: activeReferences().length,
   });
 }
 function fmtWait(secs) {
@@ -90,6 +92,7 @@ function updateCost() {
         ? ` <span>(${n(e.perImage)} each, ${e.free === 1 ? '1st' : `${e.free}`} free with Opus)</span>`
         : ` <span>(${n(e.perImage)} each × ${e.nSamples})</span>`;
     }
+    if (e.referenceAnlas) html += ` <span>incl. ${n(e.referenceAnlas)} for references</span>`;
   }
   let note = '';
   const short = lastAnlas !== null && e.total > lastAnlas;
@@ -148,6 +151,87 @@ function readCharacters() {
     x: Number(n.querySelector('.c-x').value),
     y: Number(n.querySelector('.c-y').value),
   }));
+}
+
+// ---------- Precise Reference ----------
+const MAX_REFS = 8;
+const refModelOk = () => /^nai-diffusion-(4-5|5)(-|$)/.test(currentModel());
+const refIsV5 = () => /^nai-diffusion-5(-|$)/.test(currentModel());
+
+// NovelAI expects references padded (not cropped) onto a 1024x1536 canvas.
+function prepareReference(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const W = 1024, H = 1536;
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      const s = Math.min(W / img.width, H / img.height);
+      const w = Math.round(img.width * s), h = Math.round(img.height * s);
+      ctx.drawImage(img, Math.floor((W - w) / 2), Math.floor((H - h) / 2), w, h);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => reject(new Error("Couldn't read that image"));
+    img.src = src;
+  });
+}
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+async function addReferenceFromSrc(src, r = {}) {
+  if (document.querySelectorAll('#refs .ref').length >= MAX_REFS) { setStatus(`Up to ${MAX_REFS} reference images.`, true); return; }
+  const image = r.prepared ? src : await prepareReference(src);
+  const node = $('refTpl').content.firstElementChild.cloneNode(true);
+  node.refImage = image;
+  node.querySelector('.r-img').src = image;
+  node.querySelector('.r-type').value = r.type || 'character&style';
+  node.querySelector('.r-enabled').checked = r.enabled !== false;
+  node.querySelector('.r-strength').value = r.strength ?? 1;
+  node.querySelector('.r-fidelity').value = r.fidelity ?? 1;
+  node.querySelector('.r-remove').addEventListener('click', () => { node.remove(); syncUi(); });
+  node.querySelector('.r-img').addEventListener('click', () => openLightbox(image));
+  $('refs').appendChild(node);
+  $('refSection').open = true;
+  syncUi();
+}
+async function addReferenceFiles(files) {
+  for (const f of [...files]) {
+    if (!f.type.startsWith('image/')) continue;
+    try { await addReferenceFromSrc(await readFileAsDataUrl(f)); } catch (e) { setStatus(escapeHtml(e.message), true); }
+  }
+}
+function readReferences() {
+  return [...document.querySelectorAll('#refs .ref')].map((n) => ({
+    image: n.refImage,
+    type: n.querySelector('.r-type').value,
+    enabled: n.querySelector('.r-enabled').checked,
+    strength: Number(n.querySelector('.r-strength').value),
+    fidelity: Number(n.querySelector('.r-fidelity').value),
+  }));
+}
+const activeReferences = () => (refModelOk() ? readReferences().filter((r) => r.enabled) : []);
+function syncRefs() {
+  const v5 = refIsV5();
+  const nodes = document.querySelectorAll('#refs .ref');
+  nodes.forEach((n) => {
+    const s = n.querySelector('.r-strength');
+    s.max = v5 ? '5' : '1'; // V5 strength runs 0–5 (1 is the middle); V4.5 runs 0–1
+    if (Number(s.value) > Number(s.max)) s.value = s.max;
+    n.querySelector('.r-strength-out').textContent = Number(s.value).toFixed(2).replace(/\.?0+$/, '') || '0';
+    n.querySelector('.r-fidelity-out').textContent = Number(n.querySelector('.r-fidelity').value).toFixed(2).replace(/\.?0+$/, '') || '0';
+    n.querySelector('.r-fid-wrap').classList.toggle('hidden', v5); // fidelity is V4.5 only
+    n.classList.toggle('off', !n.querySelector('.r-enabled').checked);
+  });
+  const on = readReferences().filter((r) => r.enabled).length;
+  $('refCount').textContent = nodes.length ? `(${on})` : '';
+  $('refModelWarn').classList.toggle('hidden', !nodes.length || refModelOk());
 }
 
 // ---------- img2img ----------
@@ -319,6 +403,7 @@ async function generate(ev) {
     variety: $('variety').checked,
     useCoords: $('useCoords').checked,
     characters: readCharacters(),
+    references: activeReferences(),
   };
   if (baseImage) {
     body.image = baseImage;
@@ -381,8 +466,9 @@ function showEntry(entry) {
     dl.innerHTML = '<button type="button" class="ghost small">Download</button>';
     const seedBtn = button('Reuse seed', () => { $('seed').value = entry.seed; saveState(); });
     const baseBtn = button('Use as base', () => { setBaseImage(src); $('i2iSection').open = true; });
+    const refBtn = button('Use as reference', () => addReferenceFromSrc(src).catch((e) => setStatus(escapeHtml(e.message), true)));
     const paramsBtn = button('Load settings', () => applyParams(entry.params));
-    row.append(dl, seedBtn, baseBtn, paramsBtn);
+    row.append(dl, seedBtn, baseBtn, refBtn, paramsBtn);
     card.append(img, row);
     out.appendChild(card);
   });
@@ -419,6 +505,8 @@ function applyParams(p) {
   writeField('seed', p.seed === '' ? '' : p.seed);
   $('characters').innerHTML = '';
   (p.characters || []).forEach(addCharacter);
+  $('refs').innerHTML = '';
+  (p.references || []).forEach((r) => addReferenceFromSrc(r.image, { ...r, prepared: true }));
   syncUi(); saveState();
 }
 function openLightbox(src) {
@@ -474,6 +562,12 @@ async function init() {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) generate(e);
   });
   $('addChar').addEventListener('click', () => { addCharacter(); $('charSection').open = true; saveState(); });
+
+  $('refFile').addEventListener('change', (e) => { addReferenceFiles(e.target.files); e.target.value = ''; });
+  const refDrop = $('refDrop');
+  refDrop.addEventListener('dragover', (e) => { e.preventDefault(); refDrop.classList.add('drag'); });
+  refDrop.addEventListener('dragleave', () => refDrop.classList.remove('drag'));
+  refDrop.addEventListener('drop', (e) => { e.preventDefault(); refDrop.classList.remove('drag'); addReferenceFiles(e.dataTransfer.files); });
 
   $('baseFile').addEventListener('change', (e) => loadFileAsBase(e.target.files[0]));
   $('clearBase').addEventListener('click', () => { setBaseImage(null); $('baseFile').value = ''; });

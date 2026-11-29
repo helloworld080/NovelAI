@@ -43,6 +43,7 @@ The PC has to be on with the app running.
 - **Tag suggestions while typing** (like novelai.net) in every prompt box: ↑/↓ to pick, Enter or Tab to insert, Esc to close. Free (no Anlas). Turn off in Settings.
 - **Multi-character prompts:** up to 6, each with its own undesired content and optional position grid
 - **Image settings:** size presets or custom size (multiples of 64), steps, prompt guidance, guidance rescale, sampler, noise schedule, seed, 1–4 images, Variety+
+- **Precise Reference** (V4.5 and V5): add character / style / character & style reference images with strength (and fidelity on V4.5); "Use as reference" on any result. +5 Anlas per reference per image.
 - **Image to image:** drag-and-drop or file picker, strength and noise; "Use as base" on any result
 - **Results:** history strip; download, reuse seed and reload settings for any past result
 - Anlas balance shown in the header, plus a live cost estimate above the Generate button (accounts for size, steps, number of images, img2img strength, Opus free generations and the Opus V5 usage allowance; warns if you don't have enough). After each generation it shows what was actually charged next to the estimate

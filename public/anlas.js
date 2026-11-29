@@ -12,6 +12,7 @@
   const MAX_PER_IMAGE = 140;
   const OPUS_FREE_MAX_PIXELS = 1048576; // 1024 x 1024
   const OPUS_FREE_MAX_STEPS = 28;
+  const REFERENCE_ANLAS = 5; // per reference image, per generated image (charged even when the image itself is free)
 
   // Models the formula is known to match. Others still get the same formula, marked approximate.
   const KNOWN = /^nai-diffusion-(3|furry-3|4-full|4-curated-preview|4-5-full|4-5-curated|5-full|5-full-medium|5-curated)(-inpainting)?$/;
@@ -37,6 +38,7 @@
    * @param {boolean} [o.opus]     active Opus subscription
    * @param {Array}   [o.freeLimits] NovelAI's free brackets [{resolution, maxPrompts}] (from the balance check)
    * @param {object}  [o.usage]      Opus allowance {percent, isNegative} (from the balance check)
+   * @param {number}  [o.references] number of Precise Reference images
    */
   function estimateAnlas(o = {}) {
     const model = String(o.model || 'nai-diffusion-5-full');
@@ -69,8 +71,13 @@
     const opusFree = free > 0;
     const billable = nSamples - free;
 
+    const references = Math.max(0, Math.round(Number(o.references) || 0));
+    const referenceAnlas = references * REFERENCE_ANLAS * nSamples;
+
     return {
-      total: perImage * billable,
+      total: perImage * billable + referenceAnlas,
+      imageAnlas: perImage * billable,
+      referenceAnlas,
       perImage,
       nSamples,
       billable,
