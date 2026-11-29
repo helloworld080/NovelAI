@@ -429,12 +429,11 @@ async function handleAlreadyRunning() {
     console.error(`Port ${PORT} is being used by another program. Close it, or set PORT to another number.`);
     return process.exit(1);
   }
-  // An out-of-date copy (the app was updated since it started): stop it and take over.
-  if (!takeoverTried && (cfg.needsRestart || (LAN && !cfg.lan))) {
+  // The launchers (--open) always restart a running copy so it picks up any updates.
+  // Without --open (npm start), only an out-of-date copy or a missing phone mode triggers a restart.
+  if (!takeoverTried && (OPEN_BROWSER || cfg.needsRestart || (LAN && !cfg.lan))) {
     takeoverTried = true;
-    console.log(cfg.needsRestart
-      ? 'An older copy of NAI Studio is running. Restarting it with the update...'
-      : 'NAI Studio is running without phone access. Restarting it with phone access...');
+    console.log('NAI Studio is already running. Restarting it so it has the latest updates...');
     let stopped = false;
     try {
       const r = await fetch(`${url}/api/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });

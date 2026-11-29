@@ -25,7 +25,7 @@ Double-click instead of typing commands:
 - **`Start NAI Studio.cmd`**: starts the app and opens it in your browser.
 - **`Start NAI Studio (Phone).cmd`**: same, with phone access on (the window shows the phone address and access code).
 
-Keep the window open while you use the app; close it to stop. Starting it again while it's running just opens the browser. If the app was updated since it started (or you pick the phone launcher while the PC-only one runs), the launcher restarts it for you; the page also shows a red banner when a restart is needed.
+Keep the window open while you use the app; close it to stop. Using a launcher while the app is already running restarts it (the old window closes, a new one opens), so it always runs the latest version. The page also shows a red banner when a restart is needed.
 Double-click **`Make shortcuts.cmd`** once to get shortcuts with the app icon (in `Desktop\Folders\Launchers` if you have that folder, otherwise on the Desktop).
 
 ## Use it on your phone
