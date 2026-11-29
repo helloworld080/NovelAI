@@ -174,6 +174,7 @@ function addCharacter(c = {}) {
   setPos(node.querySelector('.c-y'), c.y);
   node.querySelector('.c-remove').addEventListener('click', () => { node.remove(); renumber(); syncUi(); saveState(); });
   $('characters').appendChild(node);
+  node.querySelectorAll('textarea').forEach((ta) => requestAnimationFrame(() => autogrow(ta)));
   renumber();
   syncUi();
 }
@@ -561,6 +562,7 @@ function applyParams(p) {
   writeField('seed', p.seed === '' ? '' : p.seed);
   $('characters').innerHTML = '';
   (p.characters || []).forEach(addCharacter);
+  requestAnimationFrame(growAll);
   if (Array.isArray(p.references)) { // imported settings don't carry reference images: keep the current ones
     $('refs').innerHTML = '';
     p.references.forEach((r) => addReferenceFromSrc(r.image, { ...r, prepared: true }));
@@ -610,6 +612,18 @@ async function importFromImage(file) {
   }
 }
 
+// ---------- text boxes that grow with their text ----------
+const MAX_GROW = () => Math.round(window.innerHeight * (narrow() ? 0.6 : 0.5));
+function autogrow(ta) {
+  if (!ta || ta.tagName !== 'TEXTAREA') return;
+  ta.classList.add('autogrow');
+  ta.style.height = 'auto';
+  const h = Math.min(ta.scrollHeight + 2, MAX_GROW());
+  ta.style.height = `${h}px`;
+  ta.style.overflowY = ta.scrollHeight + 2 > MAX_GROW() ? 'auto' : 'hidden'; // scroll once very long
+}
+const growAll = () => document.querySelectorAll('#genForm textarea').forEach(autogrow);
+
 // ---------- wiring ----------
 // Banner: "needs a restart" while the PC runs an old copy; once it has restarted, offer a page reload
 // (the page itself may have been updated too).
@@ -653,11 +667,13 @@ async function init() {
   if (config.signedIn === false) { location.replace('/login.html'); return; }
   $('token').value = store.get('nai.token', '');
   startBalancePolling();
+  growAll();
+  window.addEventListener('resize', growAll);
 
   $('genForm').addEventListener('submit', generate);
   // Runs before the form's own listeners (the select is the event target), so syncUi keeps the new choice.
   ['input', 'change'].forEach((ev) => $('qualityPreset').addEventListener(ev, (e) => { wantedQuality = e.target.value; }));
-  $('genForm').addEventListener('input', () => { syncUi(); saveState(); });
+  $('genForm').addEventListener('input', (e) => { autogrow(e.target); syncUi(); saveState(); });
   $('genForm').addEventListener('change', () => { syncUi(); saveState(); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) generate(e);

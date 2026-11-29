@@ -599,3 +599,11 @@ test('suggestions put the tag you are typing first, even when NovelAI hides it',
   assert.equal(tags[1], 'nipples covered by hair'); // both typed words start words in it
   assert.equal(tags[2], 'cover'); // then NovelAI's own guesses, in its order
 });
+
+test('Variety+ uses the right value per model generation', () => {
+  const v = (model, variety) => buildPayload({ prompt: 'x', model, variety }).parameters.skip_cfg_above_sigma;
+  assert.equal(v('nai-diffusion-5-full', true), 58);
+  assert.equal(v('nai-diffusion-4-5-curated', true), 58);
+  assert.equal(v('nai-diffusion-3', true), 19);
+  assert.equal(v('nai-diffusion-5-full', false), null);
+});
