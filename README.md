@@ -50,7 +50,7 @@ The PC has to be on with the app running.
 
 - **Models:** NAI Diffusion V5 Full (default), V5 Curated, V4.5 Full/Curated, V4 Full, or any custom model ID
 - **Prompts:** prompt, undesired content, UC presets, and a **Quality tags** picker (V5: Standard / Light / Off; older models: On / Off) that shows exactly which tags get added. Tags are NovelAI's own, added to the end of the prompt like novelai.net does.
-- **Tag suggestions while typing** (like novelai.net) in every prompt box: ↑/↓ to pick, Enter or Tab to insert, Esc to close. Free (no Anlas). Turn off in Settings.
+- **Tag suggestions while typing** (like novelai.net) in every prompt box: ↑/↓ to pick, Enter or Tab to insert, Esc to close. Free (no Anlas). Also adds Danbooru tags NovelAI's suggester leaves out (marked **D**, with artist / character / series labels; type `artist:` to look up artists). Tags for underage characters are never suggested. Both can be turned off in Settings.
 - **Multi-character prompts:** up to 6, each with its own undesired content and optional position grid
 - **Image settings:** size presets or custom size (multiples of 64), steps, prompt guidance, guidance rescale, sampler, noise schedule, seed, 1–4 images, Variety+
 - **Precise Reference** (V4.5 and V5): add character / style / character & style / outfit (V5) reference images with strength, "Prefer same outfit" (V5) and fidelity (V4.5); "Use as reference" on any result. +5 Anlas per reference per image.

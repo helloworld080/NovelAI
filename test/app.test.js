@@ -220,7 +220,7 @@ test('server proxies tag suggestions with cache and model fallback', async (t) =
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.close(); mock.close(); });
   const base = `http://127.0.0.1:${server.address().port}`;
-  const get = (model, prompt) => fetch(`${base}/api/suggest-tags?model=${model}&prompt=${encodeURIComponent(prompt)}`, { headers: { 'X-NAI-Token': 'pst-s' } });
+  const get = (model, prompt) => fetch(`${base}/api/suggest-tags?model=${model}&prompt=${encodeURIComponent(prompt)}&danbooru=0`, { headers: { 'X-NAI-Token': 'pst-s' } });
 
   let r = await get('nai-diffusion-5-full', 'silv');
   let j = await r.json();
@@ -503,4 +503,55 @@ test('import settings from a NovelAI image round-trips to the same request', () 
   assert.equal(h.negative, '');
   assert.throws(() => settingsFromNovelAI(pngText(PNG), 'x'), /No NovelAI settings/);
   assert.throws(() => pngText(Buffer.from('nope')), /Not a PNG/);
+});
+
+test('suggestions add Danbooru tags NovelAI left out, and keep underage tags out', async (t) => {
+  const seen = [];
+  const nai = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ tags: [{ tag: 'silver hair', count: 10000, confidence: 0.9 }, { tag: 'loli', count: 50, confidence: 0.1 }] }));
+  });
+  const dan = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    seen.push(Object.fromEntries(u.searchParams));
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (u.searchParams.get('search[category]') === '1') {
+      return res.end(JSON.stringify([{ name: 'schpicy', post_count: 412, category: 1, is_deprecated: false }]));
+    }
+    res.end(JSON.stringify([
+      { name: 'silver_hair', post_count: 388263, category: 0, is_deprecated: false }, // duplicate of NovelAI's
+      { name: 'silver_trim', post_count: 9100, category: 0, is_deprecated: false },
+      { name: 'silver_(character)', post_count: 120, category: 4, is_deprecated: false },
+      { name: 'silver_child', post_count: 5, category: 0, is_deprecated: false }, // filtered
+      { name: 'silver_old', post_count: 5, category: 0, is_deprecated: true }, // deprecated
+    ]));
+  });
+  await Promise.all([nai, dan].map((s) => new Promise((r) => s.listen(0, '127.0.0.1', r))));
+  process.env.NAI_IMAGE_API = `http://127.0.0.1:${nai.address().port}`;
+  process.env.NAI_DANBOORU_API = `http://127.0.0.1:${dan.address().port}`;
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); nai.close(); dan.close(); delete process.env.NAI_DANBOORU_API; });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const get = async (q, extra = '') => (await (await fetch(`${base}/api/suggest-tags?model=nai-diffusion-5-full&prompt=${encodeURIComponent(q)}${extra}`, { headers: { 'X-NAI-Token': 'pst-s' } })).json()).tags;
+
+  const tags = await get('silv');
+  assert.deepEqual(tags.map((x) => [x.tag, x.source, x.kind || '']), [
+    ['silver hair', 'novelai', ''],
+    ['silver trim', 'danbooru', ''],
+    ['silver (character)', 'danbooru', 'character'],
+  ]);
+  assert.equal(seen[0]['search[name_matches]'], 'silv*');
+  assert.equal(seen[0]['search[order]'], 'count');
+
+  const artists = await get('artist:schp');
+  assert.deepEqual([artists[0].tag, artists[0].kind], ['artist:schpicy', 'artist']); // artists first for artist: lookups
+  assert.equal(seen[seen.length - 1]['search[category]'], '1');
+  assert.equal(seen[seen.length - 1]['search[name_matches]'], 'schp*');
+
+  const before = seen.length;
+  const off = await get('silver tr', '&danbooru=0'); // switched off in Settings
+  assert.equal(seen.length, before);
+  assert.ok(off.every((x) => x.source === 'novelai'));
 });

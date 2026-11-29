@@ -664,7 +664,10 @@ async function init() {
     enabled: () => store.get('nai.suggest', true) && (hasServerToken || Boolean(store.get('nai.token', ''))),
     headers: authHeaders,
     model: currentModel,
+    danbooru: () => store.get('nai.danbooru', true),
   });
+  $('danbooruToggle').checked = store.get('nai.danbooru', true);
+  $('danbooruToggle').addEventListener('change', () => store.set('nai.danbooru', $('danbooruToggle').checked));
 
   $('settingsBtn').addEventListener('click', () => {
     $('token').value = store.get('nai.token', '');

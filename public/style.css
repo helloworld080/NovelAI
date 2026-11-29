@@ -195,3 +195,6 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
 .import-btn { display: block; text-align: center; cursor: pointer; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: 13px; color: var(--muted); }
 .import-btn:hover, .import-btn.drag { border-color: var(--accent); color: var(--text); }
+
+.sg-dot.db { width: 14px; height: 14px; border-radius: 4px; background: #3b6fd8; color: #fff; font-size: 9px; font-weight: 700; line-height: 14px; text-align: center; }
+.suggest-box .sg-kind { font-size: 10px; text-transform: uppercase; letter-spacing: .4px; opacity: .65; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }

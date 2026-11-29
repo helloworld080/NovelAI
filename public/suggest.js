@@ -5,9 +5,9 @@
 
   const MIN_CHARS = 2;
   const DEBOUNCE_MS = 140;
-  const MAX_SHOWN = 10;
+  const MAX_SHOWN = 15;
 
-  let opts = { enabled: () => true, headers: () => ({}), model: () => '' };
+  let opts = { enabled: () => true, headers: () => ({}), model: () => '', danbooru: () => true };
   let box; // dropdown element
   let target = null; // textarea being completed
   let frag = null; // { start, end, query }
@@ -78,9 +78,11 @@
     document.body.appendChild(box);
     return box;
   }
-  function fmtCount(n) {
-    if (n >= 10000) return '10k+';
-    if (n >= 1000) return (n / 1000).toFixed(n >= 9950 ? 0 : 1).replace(/\.0$/, '') + 'k';
+  function fmtCount(t) {
+    const n = t.count;
+    if (t.source !== 'danbooru' && n >= 10000) return '10k+'; // NovelAI caps its counts at 10000
+    if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (n >= 1000) return (n / 1000).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '') + 'k';
     return String(n);
   }
   function level(c) {
@@ -95,14 +97,22 @@
       li.className = i === active ? 'active' : '';
       li.setAttribute('aria-selected', i === active ? 'true' : 'false');
       const dot = document.createElement('span');
-      dot.className = 'sg-dot ' + level(t.confidence);
+      dot.className = 'sg-dot ' + (t.source === 'danbooru' ? 'db' : level(t.confidence));
+      if (t.source === 'danbooru') { dot.textContent = 'D'; dot.title = 'From Danbooru (NovelAI didn\'t suggest this one)'; }
       const name = document.createElement('span');
       name.className = 'sg-tag';
       name.textContent = t.tag;
       const count = document.createElement('span');
       count.className = 'sg-count';
-      count.textContent = fmtCount(t.count);
-      li.append(dot, name, count);
+      count.textContent = fmtCount(t);
+      li.append(dot, name);
+      if (t.kind) {
+        const kind = document.createElement('span');
+        kind.className = 'sg-kind';
+        kind.textContent = t.kind;
+        li.append(kind);
+      }
+      li.append(count);
       box.appendChild(li);
     });
   }
@@ -164,7 +174,7 @@
     timer = setTimeout(async () => {
       const my = ++seq;
       try {
-        const u = `/api/suggest-tags?model=${encodeURIComponent(opts.model())}&prompt=${encodeURIComponent(f.query)}`;
+        const u = `/api/suggest-tags?model=${encodeURIComponent(opts.model())}&prompt=${encodeURIComponent(f.query)}${opts.danbooru() ? '' : '&danbooru=0'}`;
         const r = await fetch(u, { headers: opts.headers() });
         if (!r.ok) { if (my === seq) hide(); return; }
         const j = await r.json();

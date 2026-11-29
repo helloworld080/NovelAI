@@ -302,42 +302,112 @@ async function fetchSuggestions(token, model, query) {
   return { ok: r.ok, status: r.status, j, text };
 }
 
+// ---- Danbooru (adds tags NovelAI's suggester leaves out) ----
+const DANBOORU_API = process.env.NAI_DANBOORU_API || 'https://danbooru.donmai.us';
+const DANBOORU_KINDS = { 1: 'artist', 3: 'series', 4: 'character', 5: 'meta' };
+let danbooruWarned = false;
+
+// Tags for underage characters stay out of suggestions, whichever service they come from.
+const BLOCKED_TAG = /\b(lolis?|lolicon|shotas?|shotacon|toddlers?|toddlercon|child|children|kids?|bab(y|ies)|infants?|preteens?|underage|aged down|younger|kindergartener|kindergarten|elementary school(er)?|grade schooler|cub)\b/i;
+const allowedTag = (name) => !BLOCKED_TAG.test(String(name).replace(/_/g, ' '));
+
+async function fetchDanbooru(query) {
+  // "artist:sch" searches artists; everything else searches all tags. Danbooru uses underscores.
+  const artistOnly = /^artist:/i.test(query);
+  const q = query.replace(/^artist:\s*/i, '').trim().toLowerCase().replace(/\s+/g, '_').replace(/\*/g, '');
+  if (q.length < 2) return [];
+  const params = new URLSearchParams({
+    'search[name_matches]': `${q}*`,
+    'search[order]': 'count',
+    'search[hide_empty]': 'yes',
+    'search[is_deprecated]': 'no',
+    limit: '20',
+  });
+  if (artistOnly) params.set('search[category]', '1');
+  const r = await fetch(`${DANBOORU_API}/tags.json?${params}`, {
+    headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!r.ok) throw new Error(`Danbooru returned ${r.status}`);
+  const list = await r.json();
+  return (Array.isArray(list) ? list : [])
+    .filter((t) => t && typeof t.name === 'string' && !t.is_deprecated)
+    .map((t) => {
+      const name = t.name.replace(/_/g, ' ');
+      return {
+        tag: t.category === 1 ? `artist:${name}` : name, // NovelAI's prompt format for artists
+        count: Number(t.post_count) || 0,
+        source: 'danbooru',
+        kind: DANBOORU_KINDS[t.category] || '',
+      };
+    });
+}
+
+async function fetchNovelAISuggestions(token, model, query) {
+  let r = await fetchSuggestions(token, model, query);
+  // Older/newer model ids may not have a tag index; fall back to V4.5's (same tag vocabulary).
+  if (!r.ok && [400, 404, 422].includes(r.status) && model !== SUGGEST_FALLBACK_MODEL) {
+    const retry = await fetchSuggestions(token, SUGGEST_FALLBACK_MODEL, query);
+    if (retry.ok) {
+      console.log(`[suggest] NovelAI has no suggestions for ${model}; using ${SUGGEST_FALLBACK_MODEL}'s`);
+      suggestModelOverride.set(model, SUGGEST_FALLBACK_MODEL);
+      r = retry;
+    }
+  }
+  if (!r.ok) {
+    const message = (r.j && (r.j.message || r.j.error)) || r.text.slice(0, 300);
+    throw Object.assign(new Error(`NovelAI returned ${r.status}: ${message}`), { status: r.status });
+  }
+  return (Array.isArray(r.j?.tags) ? r.j.tags : [])
+    .filter((t) => t && typeof t.tag === 'string')
+    .map((t) => ({ tag: t.tag, count: Number(t.count) || 0, confidence: Number(t.confidence) || 0, source: 'novelai' }));
+}
+
+const MAX_SUGGESTIONS = 15;
+const norm = (t) => t.toLowerCase().replace(/_/g, ' ').replace(/^artist:\s*/, 'artist:').trim();
+
 async function handleSuggest(req, res) {
   const token = tokenFor(req);
   const url = new URL(req.url, 'http://localhost');
   const query = (url.searchParams.get('prompt') || '').trim().slice(0, 100);
+  const useDanbooru = url.searchParams.get('danbooru') !== '0';
   let model = (url.searchParams.get('model') || SUGGEST_FALLBACK_MODEL).trim();
   if (!/^[a-z0-9-]+$/i.test(model)) model = SUGGEST_FALLBACK_MODEL;
   if (query.length < 2) return sendJson(res, 200, { tags: [] });
 
   model = suggestModelOverride.get(model) || model;
-  const key = `${model}|${query.toLowerCase()}`;
+  const key = `${model}|${useDanbooru ? 'd' : ''}|${query.toLowerCase()}`;
   if (suggestCache.has(key)) return sendJson(res, 200, { tags: suggestCache.get(key) });
 
-  let r;
-  try {
-    r = await fetchSuggestions(token, model, query);
-    // Older/newer model ids may not have a tag index; fall back to V4.5's (same tag vocabulary).
-    if (!r.ok && [400, 404, 422].includes(r.status) && model !== SUGGEST_FALLBACK_MODEL) {
-      const retry = await fetchSuggestions(token, SUGGEST_FALLBACK_MODEL, query);
-      if (retry.ok) {
-        console.log(`[suggest] NovelAI has no suggestions for ${model}; using ${SUGGEST_FALLBACK_MODEL}'s`);
-        suggestModelOverride.set(model, SUGGEST_FALLBACK_MODEL);
-        r = retry;
-      }
-    }
-  } catch (e) {
-    return sendJson(res, 502, { error: `Could not reach NovelAI (${e.cause?.message || e.message})` });
+  // Ask both at once; either one failing still leaves the other's suggestions.
+  const [nai, dan] = await Promise.allSettled([
+    fetchNovelAISuggestions(token, model, query),
+    useDanbooru ? fetchDanbooru(query) : Promise.resolve([]),
+  ]);
+  if (nai.status === 'rejected') console.error(`[suggest] ${nai.reason.cause?.message || nai.reason.message}`);
+  if (dan.status === 'rejected' && !danbooruWarned) {
+    danbooruWarned = true;
+    console.log(`[suggest] Couldn't get Danbooru tags (${dan.reason.cause?.message || dan.reason.message}); showing NovelAI's only.`);
   }
-  if (!r.ok) {
-    const message = (r.j && (r.j.message || r.j.error)) || r.text.slice(0, 300);
-    console.error(`[suggest] NovelAI returned ${r.status}: ${message}`);
-    return sendJson(res, r.status, { error: `NovelAI returned ${r.status}: ${message}` });
+  if (nai.status === 'rejected' && (dan.status === 'rejected' || !dan.value.length)) {
+    const e = nai.reason;
+    return sendJson(res, e.status || 502, { error: e.status ? e.message : `Could not reach NovelAI (${e.cause?.message || e.message})` });
   }
-  const list = Array.isArray(r.j?.tags) ? r.j.tags : [];
-  const tags = list
-    .filter((t) => t && typeof t.tag === 'string')
-    .map((t) => ({ tag: t.tag, count: Number(t.count) || 0, confidence: Number(t.confidence) || 0 }));
+
+  // NovelAI's own suggestions first (they're what its model knows best), then Danbooru tags it left out.
+  // When looking up an artist ("artist:..."), Danbooru's artist list comes first.
+  const naiTags = nai.value || [];
+  const danTags = dan.value || [];
+  const ordered = /^artist:/i.test(query) ? [...danTags, ...naiTags] : [...naiTags, ...danTags];
+  const seen = new Set();
+  const tags = [];
+  for (const t of ordered) {
+    const k = norm(t.tag);
+    if (seen.has(k) || !allowedTag(t.tag)) continue;
+    seen.add(k);
+    tags.push(t);
+    if (tags.length >= MAX_SUGGESTIONS) break;
+  }
   if (suggestCache.size >= SUGGEST_CACHE_MAX) suggestCache.delete(suggestCache.keys().next().value);
   suggestCache.set(key, tags);
   sendJson(res, 200, { tags });
