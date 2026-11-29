@@ -43,6 +43,8 @@ test('quality tag presets match NovelAI docs', () => {
   assert.equal(cap({ model: 'nai-diffusion-4-5-curated', qualityPreset: 'light' }), 'a cat, location, masterpiece, no text, -0.8::feet::, rating:general');
   assert.equal(cap({ model: 'nai-diffusion-4-full' }), 'a cat, no text, best quality, very aesthetic, absurdres');
   assert.equal(cap({ model: 'some-future-model' }), 'a cat');
+  assert.equal(buildPayload({ prompt: 'x, -1.5::watermark::,  \n' }).input, 'x, -1.5::watermark::, very aesthetic, masterpiece, no text');
+  assert.equal(buildPayload({ prompt: 'x,', qualityPreset: 'off' }).input, 'x,'); // untouched when no tags are added
   const { presetsFor } = require('../public/quality');
   assert.deepEqual(presetsFor('nai-diffusion-5-full').map((p) => p.id), ['standard', 'light', 'off']);
   assert.deepEqual(presetsFor('nai-diffusion-4-5-full').map((p) => p.label), ['On', 'Off']);
