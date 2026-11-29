@@ -393,16 +393,22 @@ if (require.main === module) {
   });
   server.listen(PORT, HOST, () => {
     const local = `http://127.0.0.1:${PORT}`;
-    console.log(`NAI Diffusion Studio running at ${local}`);
+    console.log('NAI Diffusion Studio is running.');
+    console.log(`  On this PC, open: ${local}`);
     if (ENV_TOKEN) console.log('Using NAI_TOKEN from environment.');
     else if (sharedToken) console.log('Using the API token saved in Settings ("Let my phone use this token").');
     else console.log('No server token set; enter your token in Settings.');
+    const lanReachableHint = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
+    if (lanReachableHint) console.log('  To use it on your phone, stop this (Ctrl+C) and run: npm run phone');
     const lanReachable = !['127.0.0.1', 'localhost', '::1'].includes(HOST);
     if (lanReachable) {
       const ips = lanAddresses();
       console.log('');
       console.log('  Phone access is ON. On your phone (same Wi-Fi), open:');
-      if (ips.length) ips.forEach((ip) => console.log(`    http://${ip}:${PORT}`));
+      if (ips.length) {
+        ips.forEach((ip, i) => console.log(`    http://${ip}:${PORT}${i === 0 && ips.length > 1 ? '   <- try this one first' : ''}`));
+        console.log(`  (Not 127.0.0.1: on a phone that means the phone itself.)`);
+      }
       else console.log("    (couldn't find this PC's network address; check it in your Wi-Fi settings)");
       console.log(`  Access code: ${prettyCode(getAccessCode())}`);
       console.log('  If Windows asks whether to allow Node.js on networks, allow it on Private networks.');
