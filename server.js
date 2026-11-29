@@ -170,6 +170,62 @@ function anlasFrom(j) {
   return parts.length ? parts.reduce((a, b) => a + b, 0) : null;
 }
 
+// ---------- tag suggestions (free; same service the NovelAI site uses while you type) ----------
+const SUGGEST_FALLBACK_MODEL = 'nai-diffusion-4-5-full';
+const SUGGEST_CACHE_MAX = 1000;
+const suggestCache = new Map(); // "model|query" -> tags
+const suggestModelOverride = new Map(); // model -> model to ask instead (if NovelAI rejected it)
+
+async function fetchSuggestions(token, model, query) {
+  const url = `${IMAGE_API}/ai/generate-image/suggest-tags?model=${encodeURIComponent(model)}&prompt=${encodeURIComponent(query)}`;
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': USER_AGENT } });
+  const text = await r.text();
+  let j = null;
+  try { j = JSON.parse(text); } catch {}
+  return { ok: r.ok, status: r.status, j, text };
+}
+
+async function handleSuggest(req, res) {
+  const token = tokenFor(req);
+  const url = new URL(req.url, 'http://localhost');
+  const query = (url.searchParams.get('prompt') || '').trim().slice(0, 100);
+  let model = (url.searchParams.get('model') || SUGGEST_FALLBACK_MODEL).trim();
+  if (!/^[a-z0-9-]+$/i.test(model)) model = SUGGEST_FALLBACK_MODEL;
+  if (query.length < 2) return sendJson(res, 200, { tags: [] });
+
+  model = suggestModelOverride.get(model) || model;
+  const key = `${model}|${query.toLowerCase()}`;
+  if (suggestCache.has(key)) return sendJson(res, 200, { tags: suggestCache.get(key) });
+
+  let r;
+  try {
+    r = await fetchSuggestions(token, model, query);
+    // Older/newer model ids may not have a tag index; fall back to V4.5's (same tag vocabulary).
+    if (!r.ok && [400, 404, 422].includes(r.status) && model !== SUGGEST_FALLBACK_MODEL) {
+      const retry = await fetchSuggestions(token, SUGGEST_FALLBACK_MODEL, query);
+      if (retry.ok) {
+        console.log(`[suggest] NovelAI has no suggestions for ${model}; using ${SUGGEST_FALLBACK_MODEL}'s`);
+        suggestModelOverride.set(model, SUGGEST_FALLBACK_MODEL);
+        r = retry;
+      }
+    }
+  } catch (e) {
+    return sendJson(res, 502, { error: `Could not reach NovelAI (${e.cause?.message || e.message})` });
+  }
+  if (!r.ok) {
+    const message = (r.j && (r.j.message || r.j.error)) || r.text.slice(0, 300);
+    console.error(`[suggest] NovelAI returned ${r.status}: ${message}`);
+    return sendJson(res, r.status, { error: `NovelAI returned ${r.status}: ${message}` });
+  }
+  const list = Array.isArray(r.j?.tags) ? r.j.tags : [];
+  const tags = list
+    .filter((t) => t && typeof t.tag === 'string')
+    .map((t) => ({ tag: t.tag, count: Number(t.count) || 0, confidence: Number(t.confidence) || 0 }));
+  if (suggestCache.size >= SUGGEST_CACHE_MAX) suggestCache.delete(suggestCache.keys().next().value);
+  suggestCache.set(key, tags);
+  sendJson(res, 200, { tags });
+}
+
 function serveStatic(req, res) {
   const url = new URL(req.url, 'http://localhost');
   let rel = decodeURIComponent(url.pathname);
@@ -188,6 +244,7 @@ const server = http.createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     if (pathname === '/api/generate' && req.method === 'POST') return await handleGenerate(req, res);
     if (pathname === '/api/balance' && req.method === 'GET') return await handleBalance(req, res);
+    if (pathname === '/api/suggest-tags' && req.method === 'GET') return await handleSuggest(req, res);
     if (pathname === '/api/config' && req.method === 'GET')
       return sendJson(res, 200, { hasServerToken: Boolean(ENV_TOKEN) });
     if (req.method === 'GET') return serveStatic(req, res);

@@ -38,11 +38,11 @@
 
       <label class="field">
         <span>Prompt</span>
-        <textarea id="prompt" rows="5" placeholder="1girl, solo, silver hair, night sky, city lights, masterpiece" required></textarea>
+        <textarea id="prompt" data-suggest rows="5" placeholder="1girl, solo, silver hair, night sky, city lights, masterpiece" required></textarea>
       </label>
       <label class="field">
         <span>Undesired content</span>
-        <textarea id="negative" rows="3" placeholder="lowres, blurry, bad anatomy, watermark"></textarea>
+        <textarea id="negative" data-suggest rows="3" placeholder="lowres, blurry, bad anatomy, watermark"></textarea>
       </label>
 
       <div class="row">
@@ -178,6 +178,7 @@
         <span>API token</span>
         <input id="token" type="password" placeholder="pst-…" />
       </label>
+      <label class="check"><input id="suggestToggle" type="checkbox" checked /> Show tag suggestions while typing</label>
       <div class="row end">
         <button type="button" id="closeSettings" class="ghost">Close</button>
         <button value="save" id="saveSettings" class="primary">Save</button>
@@ -192,8 +193,8 @@
         <label class="check small"><input type="checkbox" class="c-enabled" checked /> On</label>
         <button type="button" class="ghost small c-remove">Remove</button>
       </div>
-      <textarea class="c-prompt" rows="2" placeholder="girl, red hair, school uniform"></textarea>
-      <textarea class="c-uc" rows="1" placeholder="Undesired content for this character"></textarea>
+      <textarea class="c-prompt" data-suggest rows="2" placeholder="girl, red hair, school uniform"></textarea>
+      <textarea class="c-uc" data-suggest rows="1" placeholder="Undesired content for this character"></textarea>
       <div class="row c-pos">
         <label class="field compact"><span>X</span>
           <select class="c-x"><option>0.1</option><option>0.3</option><option selected>0.5</option><option>0.7</option><option>0.9</option></select>
@@ -206,6 +207,7 @@
   </template>
 
   <script src="anlas.js"></script>
+  <script src="suggest.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

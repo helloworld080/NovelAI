@@ -380,6 +380,17 @@ async function init() {
   drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('drag'); loadFileAsBase(e.dataTransfer.files[0]); });
 
+  $('suggestToggle').checked = store.get('nai.suggest', true);
+  $('suggestToggle').addEventListener('change', () => {
+    store.set('nai.suggest', $('suggestToggle').checked);
+    if (!$('suggestToggle').checked) NaiSuggest.hide();
+  });
+  NaiSuggest.attach($('genForm'), {
+    enabled: () => store.get('nai.suggest', true) && (hasServerToken || Boolean(store.get('nai.token', ''))),
+    headers: authHeaders,
+    model: currentModel,
+  });
+
   $('settingsBtn').addEventListener('click', () => {
     $('token').value = store.get('nai.token', '');
     $('settings').returnValue = '';

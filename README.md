@@ -22,6 +22,7 @@ If you don't set `NAI_TOKEN`, click **Settings** in the UI and paste your persis
 
 - **Models:** NAI Diffusion V5 Full (default), V5 Curated, V4.5 Full/Curated, V4 Full, or any custom model ID
 - **Prompts:** prompt, undesired content, quality tags toggle, UC presets
+- **Tag suggestions while typing** (like novelai.net) in every prompt box: ↑/↓ to pick, Enter or Tab to insert, Esc to close. Free (no Anlas). Turn off in Settings.
 - **Multi-character prompts:** up to 6, each with its own undesired content and optional position grid
 - **Image settings:** size presets or custom size (multiples of 64), steps, prompt guidance, guidance rescale, sampler, noise schedule, seed, 1–4 images, Variety+
 - **Image to image:** drag-and-drop or file picker, strength and noise; "Use as base" on any result
@@ -50,10 +51,11 @@ the ID the NovelAI web app sends. You can find it in your browser dev tools, Net
 ## Project layout
 
 ```
-server.js         HTTP server: static files + /api/generate, /api/balance, /api/config
+server.js         HTTP server: static files + /api/generate, /api/balance, /api/suggest-tags, /api/config
 lib/payload.js    Builds the NovelAI generate-image request (txt2img / img2img, V4+ prompt format)
 lib/zip.js        Minimal zip reader for NovelAI's zipped image responses
 public/anlas.js   Anlas cost estimate (shared by the page and the tests)
+public/suggest.js Tag autocomplete dropdown for the prompt boxes
 public/           Frontend (index.html, app.js, style.css)
 test/             node:test suite (runs against a mock NovelAI server)
 ```

@@ -184,3 +184,48 @@ test('estimateAnlas matches the reference SDK numbers', () => {
   const r = estimateAnlas({ width: 1000, height: 3000, steps: 28 });
   assert.deepEqual([r.width, r.height], [1024, 2048]);
 });
+
+test('server proxies tag suggestions with cache and model fallback', async (t) => {
+  const calls = [];
+  const mock = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    calls.push({ path: u.pathname, model: u.searchParams.get('model'), prompt: u.searchParams.get('prompt'), auth: req.headers.authorization });
+    if (u.searchParams.get('model') === 'nai-diffusion-9-full') {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ statusCode: 400, message: 'invalid model' }));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ tags: [{ tag: 'silver hair', count: 10000, confidence: 0.9 }, { tag: 'silver eyes', count: 4200, confidence: 0.4 }] }));
+  });
+  await new Promise((r) => mock.listen(0, '127.0.0.1', r));
+  process.env.NAI_IMAGE_API = `http://127.0.0.1:${mock.address().port}`;
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); mock.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const get = (model, prompt) => fetch(`${base}/api/suggest-tags?model=${model}&prompt=${encodeURIComponent(prompt)}`, { headers: { 'X-NAI-Token': 'pst-s' } });
+
+  let r = await get('nai-diffusion-5-full', 'silv');
+  let j = await r.json();
+  assert.equal(r.status, 200);
+  assert.deepEqual(j.tags.map((x) => x.tag), ['silver hair', 'silver eyes']);
+  assert.deepEqual(calls[0], { path: '/ai/generate-image/suggest-tags', model: 'nai-diffusion-5-full', prompt: 'silv', auth: 'Bearer pst-s' });
+
+  await get('nai-diffusion-5-full', 'SILV'); // cached (case-insensitive)
+  assert.equal(calls.length, 1);
+
+  r = await get('nai-diffusion-5-full', 's'); // too short: no upstream call
+  assert.deepEqual(await r.json(), { tags: [] });
+  assert.equal(calls.length, 1);
+
+  r = await get('nai-diffusion-9-full', 'silv'); // rejected model falls back to V4.5's tag list
+  assert.equal(r.status, 200);
+  assert.deepEqual(calls.slice(1).map((c) => c.model), ['nai-diffusion-9-full', 'nai-diffusion-4-5-full']);
+  await get('nai-diffusion-9-full', 'blue'); // remembered: goes straight to V4.5
+  assert.equal(calls[calls.length - 1].model, 'nai-diffusion-4-5-full');
+  assert.equal(calls.length, 4);
+
+  const noTok = await fetch(`${base}/api/suggest-tags?prompt=silv`);
+  assert.equal(noTok.status, 401);
+});
