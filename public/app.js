@@ -144,8 +144,10 @@ async function refreshBalance() {
     const r = await fetch('/api/balance', { headers: authHeaders() });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    if (typeof j.anlas !== 'number') throw new Error('The server did not return an Anlas number');
     if (lastAnlas !== null && j.anlas !== lastAnlas) showBalanceDelta(j.anlas - lastAnlas);
     lastAnlas = j.anlas;
+    if (lastBalanceError && $('status').textContent.startsWith("Couldn't load Anlas")) setStatus('');
     lastBalanceError = '';
     renderBalance(j.anlas.toLocaleString(), 'ok',
       `Tier ${j.tier}${j.active ? '' : ' (inactive)'} · updated ${new Date().toLocaleTimeString()}`);
@@ -221,6 +223,7 @@ async function generate(ev) {
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    if (typeof j.anlas !== 'number') throw new Error('The server did not return an Anlas number');
     const secs = ((performance.now() - started) / 1000).toFixed(1);
     setStatus(`Done in ${secs}s${j.saved?.length ? ` · saved to outputs/` : ''}`);
     const entry = { images: j.images, seed: j.seed, model: j.model, action: j.action, params: body };
@@ -328,10 +331,17 @@ async function init() {
   drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('drag'); loadFileAsBase(e.dataTransfer.files[0]); });
 
-  $('settingsBtn').addEventListener('click', () => $('settings').showModal());
+  $('settingsBtn').addEventListener('click', () => {
+    $('token').value = store.get('nai.token', '');
+    $('settings').returnValue = '';
+    $('settings').showModal();
+  });
+  // Close is a plain button, so pressing Enter in the token field saves instead of discarding.
+  $('closeSettings').addEventListener('click', () => $('settings').close('cancel'));
   $('settings').addEventListener('close', () => {
     if ($('settings').returnValue === 'save') {
       store.set('nai.token', $('token').value.trim());
+      lastBalanceError = '';
       refreshBalance();
     }
   });

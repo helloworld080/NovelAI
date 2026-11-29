@@ -17,6 +17,7 @@ const ENV_TOKEN = (process.env.NAI_TOKEN || '').trim();
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const OUTPUT_DIR = process.env.OUTPUT_DIR ? path.resolve(process.env.OUTPUT_DIR) : path.join(__dirname, 'outputs');
 const MAX_BODY = 25 * 1024 * 1024;
+const USER_AGENT = 'nai-diffusion-studio/0.1 (+local)';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -122,9 +123,15 @@ async function handleGenerate(req, res) {
 
 async function handleBalance(req, res) {
   const token = tokenFor(req);
-  const upstream = await fetch(`${MAIN_API}/user/subscription`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  let upstream;
+  try {
+    upstream = await fetch(`${MAIN_API}/user/subscription`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': USER_AGENT },
+    });
+  } catch (e) {
+    console.error('[balance] could not reach NovelAI:', e.cause?.message || e.message);
+    return sendJson(res, 502, { error: `Could not reach NovelAI (${e.cause?.message || e.message})` });
+  }
   const text = await upstream.text();
   if (!upstream.ok) {
     let message = text.slice(0, 500);
@@ -133,15 +140,31 @@ async function handleBalance(req, res) {
       message = e.message || e.error || message;
     } catch {}
     if (upstream.status === 401) message += ' (check your API token in Settings)';
+    console.error(`[balance] NovelAI returned ${upstream.status}: ${message}`);
     return sendJson(res, upstream.status, { error: `NovelAI returned ${upstream.status}: ${message}` });
   }
-  const j = JSON.parse(text);
-  const steps = j.trainingStepsLeft || {};
-  sendJson(res, 200, {
-    tier: j.tier,
-    active: j.active,
-    anlas: (steps.fixedTrainingStepsLeft || 0) + (steps.purchasedTrainingSteps || 0),
-  });
+  let j;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    console.error('[balance] NovelAI sent a non-JSON reply:', text.slice(0, 200));
+    return sendJson(res, 502, { error: 'NovelAI sent an unexpected (non-JSON) reply for the balance' });
+  }
+  const anlas = anlasFrom(j);
+  if (anlas === null) {
+    console.error('[balance] no Anlas fields in NovelAI reply. Keys:', Object.keys(j || {}).join(', '));
+    return sendJson(res, 502, { error: 'NovelAI\'s reply had no Anlas balance in it (see the terminal for details)' });
+  }
+  sendJson(res, 200, { tier: j.tier, active: j.active, anlas });
+}
+
+// Anlas = fixed (subscription) + purchased. Returns null if neither field is present.
+function anlasFrom(j) {
+  const steps = (j && j.trainingStepsLeft) || {};
+  const parts = [steps.fixedTrainingStepsLeft, steps.purchasedTrainingSteps]
+    .map((v) => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v))
+    .filter((v) => typeof v === 'number' && Number.isFinite(v));
+  return parts.length ? parts.reduce((a, b) => a + b, 0) : null;
 }
 
 function serveStatic(req, res) {
@@ -152,7 +175,7 @@ function serveStatic(req, res) {
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return sendJson(res, 403, { error: 'Forbidden' });
   fs.readFile(file, (err, data) => {
     if (err) return sendJson(res, 404, { error: 'Not found' });
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(data);
   });
 }
@@ -179,4 +202,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server };
+module.exports = { server, anlasFrom };

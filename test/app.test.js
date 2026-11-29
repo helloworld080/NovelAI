@@ -106,3 +106,46 @@ test('server proxies generate-image end to end', async (t) => {
   const trav = await fetch(`${base}/..%2Fserver.js`);
   assert.notEqual(trav.status, 200);
 });
+
+test('anlasFrom adds fixed and purchased Anlas, null when absent', () => {
+  const { anlasFrom } = require('../server');
+  assert.equal(anlasFrom({ trainingStepsLeft: { fixedTrainingStepsLeft: 10000, purchasedTrainingSteps: 2500 } }), 12500);
+  assert.equal(anlasFrom({ trainingStepsLeft: { fixedTrainingStepsLeft: 0, purchasedTrainingSteps: 0 } }), 0);
+  assert.equal(anlasFrom({ trainingStepsLeft: { fixedTrainingStepsLeft: '300' } }), 300);
+  assert.equal(anlasFrom({ tier: 3 }), null);
+  assert.equal(anlasFrom(null), null);
+});
+
+test('server proxies the Anlas balance', async (t) => {
+  let reply = { tier: 3, active: true, trainingStepsLeft: { fixedTrainingStepsLeft: 10000, purchasedTrainingSteps: 2500 } };
+  let status = 200;
+  let auth;
+  const mock = http.createServer((req, res) => {
+    auth = req.headers.authorization;
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(reply));
+  });
+  await new Promise((r) => mock.listen(0, '127.0.0.1', r));
+  process.env.NAI_MAIN_API = `http://127.0.0.1:${mock.address().port}`;
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); mock.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const get = () => fetch(`${base}/api/balance`, { headers: { 'X-NAI-Token': 'pst-bal' } });
+
+  let r = await get();
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { tier: 3, active: true, anlas: 12500 });
+  assert.equal(auth, 'Bearer pst-bal');
+
+  reply = { tier: 3, active: true };
+  r = await get();
+  assert.equal(r.status, 502);
+  assert.match((await r.json()).error, /no Anlas/);
+
+  status = 401; reply = { statusCode: 401, message: 'Invalid accessToken' };
+  r = await get();
+  assert.equal(r.status, 401);
+  assert.match((await r.json()).error, /Invalid accessToken.*Settings/);
+});
