@@ -195,6 +195,10 @@ async function addReferenceFromSrc(src, r = {}) {
   node.querySelector('.r-enabled').checked = r.enabled !== false;
   node.querySelector('.r-strength').value = r.strength ?? 1;
   node.querySelector('.r-fidelity').value = r.fidelity ?? 1;
+  // NovelAI's defaults: on for Character & Style, off for Character.
+  const outfitDefault = (type) => type === 'character&style';
+  node.querySelector('.r-outfit').checked = r.preferSameOutfit ?? outfitDefault(node.querySelector('.r-type').value);
+  node.querySelector('.r-type').addEventListener('change', (e) => { node.querySelector('.r-outfit').checked = outfitDefault(e.target.value); });
   node.querySelector('.r-remove').addEventListener('click', () => { node.remove(); syncUi(); });
   node.querySelector('.r-img').addEventListener('click', () => openLightbox(image));
   $('refs').appendChild(node);
@@ -214,9 +218,12 @@ function readReferences() {
     enabled: n.querySelector('.r-enabled').checked,
     strength: Number(n.querySelector('.r-strength').value),
     fidelity: Number(n.querySelector('.r-fidelity').value),
+    preferSameOutfit: n.querySelector('.r-outfit').checked,
   }));
 }
-const activeReferences = () => (refModelOk() ? readReferences().filter((r) => r.enabled) : []);
+const activeReferences = () => (refModelOk()
+  ? readReferences().filter((r) => r.enabled && (refIsV5() || r.type !== 'costume'))
+  : []);
 function syncRefs() {
   const v5 = refIsV5();
   const nodes = document.querySelectorAll('#refs .ref');
@@ -227,6 +234,11 @@ function syncRefs() {
     n.querySelector('.r-strength-out').textContent = Number(s.value).toFixed(2).replace(/\.?0+$/, '') || '0';
     n.querySelector('.r-fidelity-out').textContent = Number(n.querySelector('.r-fidelity').value).toFixed(2).replace(/\.?0+$/, '') || '0';
     n.querySelector('.r-fid-wrap').classList.toggle('hidden', v5); // fidelity is V4.5 only
+    const type = n.querySelector('.r-type');
+    if (!v5 && type.value === 'costume') type.value = 'character&style'; // Outfit is V5 only
+    type.querySelectorAll('.r-v5only').forEach((o) => { o.disabled = !v5; o.hidden = !v5; });
+    // "Prefer same outfit" is V5 only, for Character and Character & Style
+    n.querySelector('.r-outfit-wrap').classList.toggle('hidden', !(v5 && ['character', 'character&style'].includes(type.value)));
     n.classList.toggle('off', !n.querySelector('.r-enabled').checked);
   });
   const on = readReferences().filter((r) => r.enabled).length;

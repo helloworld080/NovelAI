@@ -140,7 +140,7 @@
 
       <details class="section" id="refSection">
         <summary>Precise Reference <span id="refCount" class="muted"></span></summary>
-        <p class="muted small ref-intro">Add a picture of a character or a style, and new images will follow it. Works with V4.5 and V5. Each reference adds 5 Anlas per image.</p>
+        <p class="muted small ref-intro">Add a picture of a character, a style or (on V5) an outfit, and new images will follow it. Works with V4.5 and V5. Each reference adds 5 Anlas per image.</p>
         <div id="refs" class="refs"></div>
         <div id="refDrop" class="base-image empty ref-drop">
           <span class="muted">Drop images here or</span>
@@ -217,11 +217,13 @@
               <option value="character&amp;style">Character &amp; Style</option>
               <option value="character">Character</option>
               <option value="style">Style</option>
+              <option value="costume" class="r-v5only">Outfit (V5)</option>
             </select>
           </label>
           <label class="check small"><input type="checkbox" class="r-enabled" checked /> On</label>
           <button type="button" class="ghost small r-remove">Remove</button>
         </div>
+        <label class="check small r-outfit-wrap"><input type="checkbox" class="r-outfit" /> Prefer same outfit</label>
         <label class="field"><span>Strength <output class="r-strength-out">1</output></span>
           <input class="r-strength" type="range" min="0" max="5" step="0.05" value="1" /></label>
         <label class="field r-fid-wrap"><span>Fidelity <output class="r-fidelity-out">1</output></span>

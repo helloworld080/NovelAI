@@ -383,3 +383,18 @@ test('references add 5 Anlas each per image, even on free Opus images', () => {
   assert.equal(e.referenceAnlas, 20);
   assert.equal(e.total, 60); // SDK: 40 + 20
 });
+
+test('Outfit Reference and "Prefer same outfit" match novelai.net (V5)', () => {
+  const caps = (model, refs) => buildPayload({ prompt: 'x', model, references: refs })
+    .parameters.director_reference_descriptions.map((d) => d.caption.base_caption);
+  assert.deepEqual(caps('nai-diffusion-5-full', [
+    { image: 'AAAA', type: 'character&style', preferSameOutfit: true },
+    { image: 'AAAA', type: 'character&style', preferSameOutfit: false },
+    { image: 'AAAA', type: 'character', preferSameOutfit: true },
+    { image: 'AAAA', type: 'style', preferSameOutfit: true }, // no outfit option for Style
+    { image: 'AAAA', type: 'costume', preferSameOutfit: true }, // or for Outfit
+  ]), ['character&style_anyoutfit', 'character&style', 'character_anyoutfit', 'style', 'costume']);
+  // V4.5 has neither option
+  assert.deepEqual(caps('nai-diffusion-4-5-full', [{ image: 'AAAA', type: 'character&style', preferSameOutfit: true }]), ['character&style']);
+  assert.throws(() => caps('nai-diffusion-4-5-full', [{ image: 'AAAA', type: 'costume' }]), /Outfit Reference only works with V5/);
+});
