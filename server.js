@@ -8,11 +8,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const { exec } = require('node:child_process');
 const { unzip } = require('./lib/zip');
 const { buildPayload } = require('./lib/payload');
 
 // --lan (npm run phone): listen on the home network so a phone can connect, protected by an access code.
 const LAN = process.argv.includes('--lan') || process.env.LAN === '1';
+const OPEN_BROWSER = process.argv.includes('--open'); // used by the Start .cmd launchers
 const HOST = process.env.HOST || (LAN ? '0.0.0.0' : '127.0.0.1');
 const PORT = Number(process.env.PORT || 3000);
 const IMAGE_API = process.env.NAI_IMAGE_API || 'https://image.novelai.net';
@@ -35,6 +37,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
 };
@@ -349,7 +352,7 @@ function serveStatic(req, res) {
 }
 
 // Files a signed-out device may load (the sign-in page and what it needs).
-const PUBLIC_PATHS = new Set(['/login.html', '/style.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.ico']);
+const PUBLIC_PATHS = new Set(['/login.html', '/style.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.ico', '/icon.ico']);
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -397,10 +400,34 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+function openInBrowser(url) {
+  const cmd = process.platform === 'win32' ? `start "" "${url}"` : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
+  exec(cmd, (err) => { if (err) console.log(`Open ${url} in your browser.`); });
+}
+
+// Already running (e.g. the launcher was double-clicked twice): just open the browser.
+async function handleAlreadyRunning() {
+  const url = `http://127.0.0.1:${PORT}`;
+  let cfg = null;
+  try { cfg = await (await fetch(`${url}/api/config`)).json(); } catch {}
+  if (!cfg || cfg.signedIn === undefined) {
+    console.error(`Port ${PORT} is being used by another program. Close it, or set PORT to another number.`);
+    return process.exit(1);
+  }
+  if (LAN && !cfg.lan) {
+    console.error('NAI Studio is already running in another window, but without phone access.');
+    console.error('Close that window, then use the phone launcher again.');
+    return process.exit(1);
+  }
+  console.log('NAI Studio is already running in another window. Opening it in your browser...');
+  if (OPEN_BROWSER) openInBrowser(url);
+  setTimeout(() => process.exit(0), 2500);
+}
+
 if (require.main === module) {
   server.on('error', (e) => {
-    if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. Is the app already running in another window? Close it first, or set PORT to another number.`);
-    else console.error(e.message);
+    if (e.code === 'EADDRINUSE') return void handleAlreadyRunning();
+    console.error(e.message);
     process.exit(1);
   });
   server.listen(PORT, HOST, () => {
@@ -411,7 +438,9 @@ if (require.main === module) {
     else if (sharedToken) console.log('Using the API token saved in Settings ("Let my phone use this token").');
     else console.log('No server token set; enter your token in Settings.');
     const lanReachableHint = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
-    if (lanReachableHint) console.log('  To use it on your phone, stop this (Ctrl+C) and run: npm run phone');
+    if (lanReachableHint) console.log(OPEN_BROWSER
+      ? '  To use it on your phone, close this window and use "Start NAI Studio (Phone)" instead.'
+      : '  To use it on your phone, stop this (Ctrl+C) and run: npm run phone');
     const lanReachable = !['127.0.0.1', 'localhost', '::1'].includes(HOST);
     if (lanReachable) {
       const ips = lanAddresses();
@@ -426,6 +455,8 @@ if (require.main === module) {
       console.log('  If Windows asks whether to allow Node.js on networks, allow it on Private networks.');
       console.log('');
     }
+    console.log('Keep this window open while you use the app. Close it to stop.');
+    if (OPEN_BROWSER) openInBrowser(local);
   });
 }
 

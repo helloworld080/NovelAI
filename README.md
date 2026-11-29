@@ -18,11 +18,21 @@ npm start
 If you don't set `NAI_TOKEN`, click **Settings** in the UI and paste your persistent API token
 (NovelAI → Account Settings → *Get Persistent API Token*). It is kept in your browser's localStorage and only sent to the local server.
 
+## Windows launchers
+
+Double-click instead of typing commands:
+
+- **`Start NAI Studio.cmd`**: starts the app and opens it in your browser.
+- **`Start NAI Studio (Phone).cmd`**: same, with phone access on (the window shows the phone address and access code).
+
+Keep the window open while you use the app; close it to stop. Starting it again while it's running just opens the browser.
+You can make shortcuts to these anywhere (right-click → *Show more options* → *Create shortcut*); `public/icon.ico` is the app icon.
+
 ## Use it on your phone
 
 Your PC runs the app and your phone opens it over your home Wi-Fi. Generation still happens on NovelAI's servers.
 
-1. On the PC, start it in phone mode instead of `npm start`:
+1. On the PC, double-click **Start NAI Studio (Phone)**, or start it in phone mode instead of `npm start`:
    ```bash
    npm run phone
    ```
