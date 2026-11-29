@@ -25,6 +25,11 @@ const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __d
 const SHARED_TOKEN_FILE = path.join(DATA_DIR, '.nai-token');
 const ACCESS_CODE_FILE = path.join(DATA_DIR, '.phone-code');
 const TRUST_LOCALHOST = process.env.TRUST_LOCALHOST !== '0'; // tests set 0 to act like a phone
+// Server-side code is loaded once at startup; if these files change afterwards, a restart is needed.
+const CODE_FILES = [__filename, path.join(__dirname, 'lib', 'payload.js'), path.join(__dirname, 'lib', 'zip.js'), path.join(__dirname, 'public', 'quality.js')];
+const codeStamp = () => CODE_FILES.map((f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } }).join('|');
+const STARTED_STAMP = codeStamp();
+const needsRestart = () => codeStamp() !== STARTED_STAMP;
 const EXTRA_HOSTS = (process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const OUTPUT_DIR = process.env.OUTPUT_DIR ? path.resolve(process.env.OUTPUT_DIR) : path.join(__dirname, 'outputs');
@@ -384,7 +389,16 @@ const server = http.createServer(async (req, res) => {
         sharedToken: Boolean(sharedToken),
         isLocal: isLocal(req),
         lan: LAN,
+        needsRestart: needsRestart(),
       });
+    // Lets a launcher replace an out-of-date copy. Only from the PC itself.
+    if (pathname === '/api/shutdown' && req.method === 'POST') {
+      if (!isLocal(req)) return sendJson(res, 403, { error: 'Only the computer running the app can do this' });
+      sendJson(res, 200, { ok: true });
+      console.log('Stopping so an updated copy can start...');
+      setTimeout(() => process.exit(0), 200);
+      return;
+    }
     if (pathname === '/api/server-token' && req.method === 'POST') {
       if (!isLocal(req)) return sendJson(res, 403, { error: 'Only the computer running the app can change this' });
       let body = {};
@@ -406,6 +420,7 @@ function openInBrowser(url) {
 }
 
 // Already running (e.g. the launcher was double-clicked twice): just open the browser.
+let takeoverTried = false;
 async function handleAlreadyRunning() {
   const url = `http://127.0.0.1:${PORT}`;
   let cfg = null;
@@ -414,9 +429,22 @@ async function handleAlreadyRunning() {
     console.error(`Port ${PORT} is being used by another program. Close it, or set PORT to another number.`);
     return process.exit(1);
   }
-  if (LAN && !cfg.lan) {
-    console.error('NAI Studio is already running in another window, but without phone access.');
-    console.error('Close that window, then use the phone launcher again.');
+  // An out-of-date copy (the app was updated since it started): stop it and take over.
+  if (!takeoverTried && (cfg.needsRestart || (LAN && !cfg.lan))) {
+    takeoverTried = true;
+    console.log(cfg.needsRestart
+      ? 'An older copy of NAI Studio is running. Restarting it with the update...'
+      : 'NAI Studio is running without phone access. Restarting it with phone access...');
+    let stopped = false;
+    try {
+      const r = await fetch(`${url}/api/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      stopped = r.ok;
+    } catch {}
+    if (stopped) {
+      await new Promise((r) => setTimeout(r, 800));
+      return void server.listen(PORT, HOST); // the 'listening' callback below takes it from here
+    }
+    console.error('Couldn\'t stop the other copy. Close the other NAI Studio window (or the terminal running it), then try again.');
     return process.exit(1);
   }
   console.log('NAI Studio is already running in another window. Opening it in your browser...');

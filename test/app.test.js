@@ -414,3 +414,21 @@ test('Outfit Reference and "Prefer same outfit" match novelai.net (V5)', () => {
   assert.deepEqual(caps('nai-diffusion-4-5-full', [{ image: 'AAAA', type: 'character&style', preferSameOutfit: true }]), ['character&style']);
   assert.throws(() => caps('nai-diffusion-4-5-full', [{ image: 'AAAA', type: 'costume' }]), /Outfit Reference only works with V5/);
 });
+
+test('server notices it is out of date and can be replaced by the launcher', async (t) => {
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await (await fetch(`${base}/api/config`)).json()).needsRestart, false);
+  // touch a server-side file, as an update would
+  const f = path.join(__dirname, '..', 'lib', 'zip.js');
+  const st = fs.statSync(f);
+  fs.utimesSync(f, st.atime, new Date(st.mtimeMs + 5000));
+  try {
+    assert.equal((await (await fetch(`${base}/api/config`)).json()).needsRestart, true);
+  } finally {
+    fs.utimesSync(f, st.atime, st.mtime);
+  }
+});

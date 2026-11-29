@@ -369,6 +369,7 @@ async function doRefreshBalance() {
 }
 function startBalancePolling() {
   refreshBalance();
+  setInterval(() => { if (!document.hidden) loadConfig(); }, 60000);
   setInterval(() => { if (!document.hidden) refreshBalance(); }, BALANCE_POLL_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBalance(); });
   window.addEventListener('focus', refreshBalance);
@@ -582,6 +583,7 @@ async function loadConfig() {
   else if (!config.isLocal && hasServerToken) hint.textContent = "Your PC is sharing its NovelAI token, so you don't need to enter one here. A token entered here is used instead on this device.";
   $('shareTokenRow').classList.toggle('hidden', !config.isLocal || Boolean(config.envToken));
   $('shareToken').checked = Boolean(config.sharedToken);
+  $('restartBanner').classList.toggle('hidden', !config.needsRestart);
 }
 
 async function init() {
