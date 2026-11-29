@@ -1,0 +1,13 @@
+{
+  "name": "nai-diffusion-studio",
+  "version": "0.1.0",
+  "description": "Local web UI for NovelAI image generation (NAI Diffusion V5 Full)",
+  "private": true,
+  "license": "MIT",
+  "main": "server.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  }
+}

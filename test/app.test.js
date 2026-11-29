@@ -1,0 +1,108 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { buildPayload } = require('../lib/payload');
+const { unzip } = require('../lib/zip');
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+function makeZip(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naizip-'));
+  for (const [n, d] of Object.entries(files)) fs.writeFileSync(path.join(dir, n), d);
+  execFileSync('zip', ['-q', '-X', 'out.zip', ...Object.keys(files)], { cwd: dir });
+  return fs.readFileSync(path.join(dir, 'out.zip'));
+}
+
+test('buildPayload defaults to V5 Full txt2img', () => {
+  const p = buildPayload({ prompt: 'a cat', seed: 42 });
+  assert.equal(p.model, 'nai-diffusion-5-full');
+  assert.equal(p.action, 'generate');
+  assert.equal(p.input, 'a cat');
+  assert.equal(p.parameters.seed, 42);
+  assert.equal(p.parameters.width, 832);
+  assert.equal(p.parameters.height, 1216);
+  assert.equal(p.parameters.v4_prompt.caption.base_caption, 'a cat');
+});
+
+test('buildPayload handles characters, sizes, img2img', () => {
+  const p = buildPayload({
+    prompt: 'two people', width: 1000, height: 3000, useCoords: true,
+    characters: [{ prompt: 'girl', uc: 'hat', x: 0.1, y: 0.9 }, { prompt: '', uc: 'x' }, { prompt: 'boy', enabled: false }],
+    image: 'data:image/png;base64,AAAA', strength: 5,
+  });
+  assert.equal(p.parameters.width, 1024);
+  assert.equal(p.parameters.height, 2048);
+  assert.equal(p.parameters.characterPrompts.length, 1);
+  assert.deepEqual(p.parameters.v4_prompt.caption.char_captions[0], { char_caption: 'girl', centers: [{ x: 0.1, y: 0.9 }] });
+  assert.equal(p.parameters.v4_negative_prompt.caption.char_captions[0].char_caption, 'hat');
+  assert.equal(p.parameters.use_coords, true);
+  assert.equal(p.action, 'img2img');
+  assert.equal(p.parameters.image, 'AAAA');
+  assert.equal(p.parameters.strength, 0.99);
+});
+
+test('buildPayload rejects bad input', () => {
+  assert.throws(() => buildPayload({ prompt: ' ' }), /Prompt/);
+  assert.throws(() => buildPayload({ prompt: 'x', model: 'a/b' }), /model/);
+});
+
+test('unzip extracts stored and deflated entries', () => {
+  const zip = makeZip({ 'image_0.png': PNG, 'notes.txt': 'hello '.repeat(200) });
+  const files = unzip(zip);
+  assert.deepEqual(files.map((f) => f.name).sort(), ['image_0.png', 'notes.txt']);
+  assert.ok(files.find((f) => f.name === 'image_0.png').data.equals(PNG));
+  assert.equal(files.find((f) => f.name === 'notes.txt').data.toString(), 'hello '.repeat(200));
+});
+
+test('server proxies generate-image end to end', async (t) => {
+  let received;
+  const zip = makeZip({ 'image_0.png': PNG });
+  const mock = http.createServer((req, res) => {
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      received = { url: req.url, auth: req.headers.authorization, body: JSON.parse(b) };
+      res.writeHead(200, { 'Content-Type': 'application/x-zip-compressed' });
+      res.end(zip);
+    });
+  });
+  await new Promise((r) => mock.listen(0, '127.0.0.1', r));
+  process.env.NAI_IMAGE_API = `http://127.0.0.1:${mock.address().port}`;
+  process.env.OUTPUT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'naiout-'));
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); mock.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const noTok = await fetch(`${base}/api/generate`, { method: 'POST', body: '{}' });
+  assert.equal(noTok.status, 401);
+
+  const r = await fetch(`${base}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-NAI-Token': 'pst-test' },
+    body: JSON.stringify({ prompt: 'hello', seed: 7 }),
+  });
+  const j = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(j));
+  assert.equal(received.url, '/ai/generate-image');
+  assert.equal(received.auth, 'Bearer pst-test');
+  assert.equal(received.body.model, 'nai-diffusion-5-full');
+  assert.equal(j.seed, 7);
+  assert.equal(j.images.length, 1);
+  assert.ok(Buffer.from(j.images[0].split(',')[1], 'base64').equals(PNG));
+  assert.equal(fs.readdirSync(process.env.OUTPUT_DIR).length, 1);
+
+  const page = await fetch(`${base}/`);
+  assert.match(await page.text(), /NAI Diffusion V5 Full/);
+  const trav = await fetch(`${base}/..%2Fserver.js`);
+  assert.notEqual(trav.status, 200);
+});

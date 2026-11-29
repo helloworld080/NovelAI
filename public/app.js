@@ -1,0 +1,287 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+const FIELDS = ['model', 'customModel', 'prompt', 'negative', 'qualityToggle', 'ucPreset', 'useCoords', 'sizePreset',
+  'width', 'height', 'steps', 'scale', 'cfgRescale', 'sampler', 'noiseSchedule', 'seed', 'nSamples', 'variety',
+  'strength', 'noise'];
+const SLIDERS = ['steps', 'scale', 'cfgRescale', 'strength', 'noise'];
+
+let baseImage = null; // data URL for img2img
+let hasServerToken = false;
+const history = [];
+
+// ---------- form state ----------
+function readField(id) {
+  const el = $(id);
+  return el.type === 'checkbox' ? el.checked : el.value;
+}
+function writeField(id, v) {
+  const el = $(id);
+  if (v === undefined || v === null) return;
+  if (el.type === 'checkbox') el.checked = Boolean(v); else el.value = v;
+}
+function syncUi() {
+  SLIDERS.forEach((id) => { $(id + 'Out').textContent = $(id).value; });
+  $('customModelWrap').classList.toggle('hidden', $('model').value !== '__custom');
+  $('customSize').classList.toggle('hidden', $('sizePreset').value !== 'custom');
+  if ($('sizePreset').value !== 'custom') {
+    const [w, h] = $('sizePreset').value.split('x');
+    $('width').value = w; $('height').value = h;
+  }
+  const n = document.querySelectorAll('#characters .char').length;
+  $('charCount').textContent = n ? `(${n})` : '';
+  document.querySelectorAll('#characters .c-pos').forEach((el) => el.classList.toggle('hidden', !$('useCoords').checked));
+}
+function saveState() {
+  const state = Object.fromEntries(FIELDS.map((id) => [id, readField(id)]));
+  state.characters = readCharacters();
+  store.set('nai.form', state);
+}
+function loadState() {
+  const s = store.get('nai.form');
+  if (!s) return;
+  FIELDS.forEach((id) => writeField(id, s[id]));
+  (s.characters || []).forEach(addCharacter);
+}
+
+// ---------- characters ----------
+function addCharacter(c = {}) {
+  const node = $('charTpl').content.firstElementChild.cloneNode(true);
+  node.querySelector('.c-prompt').value = c.prompt || '';
+  node.querySelector('.c-uc').value = c.uc || '';
+  node.querySelector('.c-enabled').checked = c.enabled !== false;
+  if (c.x !== undefined) node.querySelector('.c-x').value = String(c.x);
+  if (c.y !== undefined) node.querySelector('.c-y').value = String(c.y);
+  node.querySelector('.c-remove').addEventListener('click', () => { node.remove(); renumber(); syncUi(); saveState(); });
+  $('characters').appendChild(node);
+  renumber();
+  syncUi();
+}
+function renumber() {
+  document.querySelectorAll('#characters .char-title').forEach((el, i) => { el.textContent = `Character ${i + 1}`; });
+  $('addChar').disabled = document.querySelectorAll('#characters .char').length >= 6;
+}
+function readCharacters() {
+  return [...document.querySelectorAll('#characters .char')].map((n) => ({
+    prompt: n.querySelector('.c-prompt').value,
+    uc: n.querySelector('.c-uc').value,
+    enabled: n.querySelector('.c-enabled').checked,
+    x: Number(n.querySelector('.c-x').value),
+    y: Number(n.querySelector('.c-y').value),
+  }));
+}
+
+// ---------- img2img ----------
+function setBaseImage(dataUrl) {
+  baseImage = dataUrl;
+  $('baseImage').src = dataUrl || '';
+  $('baseImageWrap').classList.toggle('empty', !dataUrl);
+  $('generateBtn').textContent = dataUrl ? 'Generate (img2img)' : 'Generate';
+}
+function loadFileAsBase(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    // Re-encode to PNG at the target resolution so the API gets a matching size.
+    const img = new Image();
+    img.onload = () => {
+      const w = Number($('width').value), h = Number($('height').value);
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      const s = Math.max(w / img.width, h / img.height);
+      const dw = img.width * s, dh = img.height * s;
+      ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      setBaseImage(canvas.toDataURL('image/png'));
+      $('i2iSection').open = true;
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ---------- API ----------
+function authHeaders() {
+  const t = store.get('nai.token', '');
+  return t ? { 'X-NAI-Token': t } : {};
+}
+async function refreshBalance() {
+  if (!hasServerToken && !store.get('nai.token', '')) { $('balance').textContent = 'Anlas: –'; return; }
+  try {
+    const r = await fetch('/api/balance', { headers: authHeaders() });
+    const j = await r.json();
+    $('balance').textContent = r.ok ? `Anlas: ${j.anlas.toLocaleString()}` : 'Anlas: ?';
+    $('balance').title = r.ok ? `Tier ${j.tier}${j.active ? '' : ' (inactive)'}` : j.error;
+  } catch { $('balance').textContent = 'Anlas: ?'; }
+}
+
+function setStatus(html, isError = false) {
+  $('status').innerHTML = html;
+  $('status').classList.toggle('error', isError);
+}
+
+async function generate(ev) {
+  ev?.preventDefault();
+  if (!$('prompt').value.trim()) { setStatus('Enter a prompt first.', true); $('prompt').focus(); return; }
+  if (!hasServerToken && !store.get('nai.token', '')) { setStatus('Add your NovelAI API token in Settings.', true); $('settings').showModal(); return; }
+  saveState();
+
+  const model = $('model').value === '__custom' ? $('customModel').value.trim() : $('model').value;
+  const body = {
+    model,
+    prompt: $('prompt').value,
+    negative: $('negative').value,
+    qualityToggle: $('qualityToggle').checked,
+    ucPreset: Number($('ucPreset').value),
+    width: Number($('width').value),
+    height: Number($('height').value),
+    steps: Number($('steps').value),
+    scale: Number($('scale').value),
+    cfgRescale: Number($('cfgRescale').value),
+    sampler: $('sampler').value,
+    noiseSchedule: $('noiseSchedule').value,
+    seed: $('seed').value === '' ? '' : Number($('seed').value),
+    nSamples: Number($('nSamples').value),
+    variety: $('variety').checked,
+    useCoords: $('useCoords').checked,
+    characters: readCharacters(),
+  };
+  if (baseImage) {
+    body.image = baseImage;
+    body.strength = Number($('strength').value);
+    body.noise = Number($('noise').value);
+  }
+
+  const btn = $('generateBtn');
+  btn.disabled = true;
+  const started = performance.now();
+  setStatus('<span class="spinner"></span>Generating…');
+  try {
+    const r = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify(body),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    const secs = ((performance.now() - started) / 1000).toFixed(1);
+    setStatus(`Done in ${secs}s${j.saved?.length ? ` · saved to outputs/` : ''}`);
+    const entry = { images: j.images, seed: j.seed, model: j.model, action: j.action, params: body };
+    history.unshift(entry);
+    if (history.length > 60) history.pop();
+    showEntry(entry);
+    renderHistory();
+    refreshBalance();
+  } catch (e) {
+    setStatus(escapeHtml(e.message), true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------- rendering ----------
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function showEntry(entry) {
+  const out = $('output');
+  out.innerHTML = '';
+  entry.images.forEach((src, i) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const img = document.createElement('img');
+    img.src = src; img.alt = `Generated image ${i + 1}`;
+    img.addEventListener('click', () => openLightbox(src));
+    const row = document.createElement('div');
+    row.className = 'row';
+    const dl = document.createElement('a');
+    dl.href = src; dl.download = `nai_${entry.seed}_${i}.png`;
+    dl.innerHTML = '<button type="button" class="ghost small">Download</button>';
+    const seedBtn = button('Reuse seed', () => { $('seed').value = entry.seed; saveState(); });
+    const baseBtn = button('Use as base', () => { setBaseImage(src); $('i2iSection').open = true; });
+    const paramsBtn = button('Load settings', () => applyParams(entry.params));
+    row.append(dl, seedBtn, baseBtn, paramsBtn);
+    card.append(img, row);
+    out.appendChild(card);
+  });
+  $('meta').textContent = `${entry.model} · ${entry.action} · seed ${entry.seed} · ${entry.params.width}×${entry.params.height} · ${entry.params.steps} steps · ${entry.params.sampler}`;
+}
+function button(label, fn) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'ghost small'; b.textContent = label;
+  b.addEventListener('click', fn);
+  return b;
+}
+function renderHistory() {
+  const h = $('history');
+  h.innerHTML = '';
+  history.forEach((entry) => {
+    const img = document.createElement('img');
+    img.src = entry.images[0];
+    img.title = `seed ${entry.seed}`;
+    img.alt = entry.params.prompt.slice(0, 80);
+    img.addEventListener('click', () => showEntry(entry));
+    h.appendChild(img);
+  });
+}
+function applyParams(p) {
+  const known = [...$('model').options].some((o) => o.value === p.model);
+  writeField('model', known ? p.model : '__custom');
+  if (!known) writeField('customModel', p.model);
+  ['prompt', 'negative', 'qualityToggle', 'ucPreset', 'steps', 'scale', 'cfgRescale', 'sampler', 'noiseSchedule',
+    'nSamples', 'variety', 'useCoords'].forEach((k) => writeField(k, p[k]));
+  const preset = `${p.width}x${p.height}`;
+  const hasPreset = [...$('sizePreset').options].some((o) => o.value === preset);
+  writeField('sizePreset', hasPreset ? preset : 'custom');
+  writeField('width', p.width); writeField('height', p.height);
+  writeField('seed', p.seed === '' ? '' : p.seed);
+  $('characters').innerHTML = '';
+  (p.characters || []).forEach(addCharacter);
+  syncUi(); saveState();
+}
+function openLightbox(src) {
+  const lb = document.createElement('div');
+  lb.className = 'lightbox';
+  lb.innerHTML = `<img src="${src}" alt="Full size image" />`;
+  lb.addEventListener('click', () => lb.remove());
+  document.body.appendChild(lb);
+}
+
+// ---------- wiring ----------
+async function init() {
+  loadState();
+  syncUi();
+  try { hasServerToken = (await (await fetch('/api/config')).json()).hasServerToken; } catch {}
+  if (hasServerToken) $('tokenHint').textContent = 'The server already has NAI_TOKEN set. A token entered here overrides it for this browser.';
+  $('token').value = store.get('nai.token', '');
+  refreshBalance();
+
+  $('genForm').addEventListener('submit', generate);
+  $('genForm').addEventListener('input', () => { syncUi(); saveState(); });
+  $('genForm').addEventListener('change', () => { syncUi(); saveState(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) generate(e);
+  });
+  $('addChar').addEventListener('click', () => { addCharacter(); $('charSection').open = true; saveState(); });
+
+  $('baseFile').addEventListener('change', (e) => loadFileAsBase(e.target.files[0]));
+  $('clearBase').addEventListener('click', () => { setBaseImage(null); $('baseFile').value = ''; });
+  const drop = $('baseImageWrap');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('drag'); loadFileAsBase(e.dataTransfer.files[0]); });
+
+  $('settingsBtn').addEventListener('click', () => $('settings').showModal());
+  $('settings').addEventListener('close', () => {
+    if ($('settings').returnValue === 'save') {
+      store.set('nai.token', $('token').value.trim());
+      refreshBalance();
+    }
+  });
+}
+init();

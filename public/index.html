@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NAI Diffusion Studio</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>NAI Diffusion Studio</h1>
+    <div class="topbar-right">
+      <span id="balance" class="pill" title="Anlas balance">Anlas: –</span>
+      <button id="settingsBtn" class="ghost" type="button">Settings</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <form id="genForm" class="panel controls" autocomplete="off">
+      <label class="field">
+        <span>Model</span>
+        <select id="model">
+          <option value="nai-diffusion-5-full" selected>NAI Diffusion V5 Full</option>
+          <option value="nai-diffusion-5-curated">NAI Diffusion V5 Curated</option>
+          <option value="nai-diffusion-4-5-full">NAI Diffusion V4.5 Full</option>
+          <option value="nai-diffusion-4-5-curated">NAI Diffusion V4.5 Curated</option>
+          <option value="nai-diffusion-4-full">NAI Diffusion V4 Full</option>
+          <option value="__custom">Custom model ID…</option>
+        </select>
+      </label>
+      <label class="field hidden" id="customModelWrap">
+        <span>Custom model ID</span>
+        <input id="customModel" type="text" placeholder="e.g. nai-diffusion-5-full" />
+      </label>
+
+      <label class="field">
+        <span>Prompt</span>
+        <textarea id="prompt" rows="5" placeholder="1girl, solo, silver hair, night sky, city lights, masterpiece" required></textarea>
+      </label>
+      <label class="field">
+        <span>Undesired content</span>
+        <textarea id="negative" rows="3" placeholder="lowres, blurry, bad anatomy, watermark"></textarea>
+      </label>
+
+      <div class="row">
+        <label class="check"><input id="qualityToggle" type="checkbox" checked /> Add quality tags</label>
+        <label class="field compact">
+          <span>UC preset</span>
+          <select id="ucPreset">
+            <option value="0">Heavy</option>
+            <option value="1">Light</option>
+            <option value="2">Furry focus</option>
+            <option value="3">Human focus</option>
+            <option value="4">None</option>
+          </select>
+        </label>
+      </div>
+
+      <details class="section" id="charSection">
+        <summary>Characters <span id="charCount" class="muted"></span></summary>
+        <label class="check"><input id="useCoords" type="checkbox" /> Use character positions</label>
+        <div id="characters"></div>
+        <button type="button" id="addChar" class="ghost small">+ Add character</button>
+      </details>
+
+      <details class="section" open>
+        <summary>Image settings</summary>
+        <label class="field">
+          <span>Size</span>
+          <select id="sizePreset">
+            <option value="832x1216" selected>Portrait (832×1216)</option>
+            <option value="1216x832">Landscape (1216×832)</option>
+            <option value="1024x1024">Square (1024×1024)</option>
+            <option value="1024x1536">Large portrait (1024×1536)</option>
+            <option value="1536x1024">Large landscape (1536×1024)</option>
+            <option value="custom">Custom…</option>
+          </select>
+        </label>
+        <div class="row hidden" id="customSize">
+          <label class="field compact"><span>Width</span><input id="width" type="number" min="64" max="2048" step="64" value="832" /></label>
+          <label class="field compact"><span>Height</span><input id="height" type="number" min="64" max="2048" step="64" value="1216" /></label>
+        </div>
+        <label class="field">
+          <span>Steps <output id="stepsOut">28</output></span>
+          <input id="steps" type="range" min="1" max="50" value="28" />
+        </label>
+        <label class="field">
+          <span>Prompt guidance <output id="scaleOut">5</output></span>
+          <input id="scale" type="range" min="0" max="10" step="0.1" value="5" />
+        </label>
+        <label class="field">
+          <span>Guidance rescale <output id="cfgRescaleOut">0</output></span>
+          <input id="cfgRescale" type="range" min="0" max="1" step="0.02" value="0" />
+        </label>
+        <div class="row">
+          <label class="field compact">
+            <span>Sampler</span>
+            <select id="sampler">
+              <option value="k_euler_ancestral" selected>Euler Ancestral</option>
+              <option value="k_euler">Euler</option>
+              <option value="k_dpmpp_2s_ancestral">DPM++ 2S Ancestral</option>
+              <option value="k_dpmpp_2m_sde">DPM++ 2M SDE</option>
+              <option value="k_dpmpp_2m">DPM++ 2M</option>
+              <option value="k_dpmpp_sde">DPM++ SDE</option>
+            </select>
+          </label>
+          <label class="field compact">
+            <span>Noise schedule</span>
+            <select id="noiseSchedule">
+              <option value="karras" selected>Karras</option>
+              <option value="exponential">Exponential</option>
+              <option value="polyexponential">Polyexponential</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label class="field compact">
+            <span>Seed (blank = random)</span>
+            <input id="seed" type="number" min="0" max="4294967295" placeholder="random" />
+          </label>
+          <label class="field compact">
+            <span>Images</span>
+            <select id="nSamples">
+              <option>1</option><option>2</option><option>3</option><option>4</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input id="variety" type="checkbox" /> Variety+</label>
+      </details>
+
+      <details class="section" id="i2iSection">
+        <summary>Image to image</summary>
+        <div id="baseImageWrap" class="base-image empty">
+          <img id="baseImage" alt="" />
+          <span class="muted" id="baseHint">Drop an image here or pick a file</span>
+        </div>
+        <div class="row">
+          <input id="baseFile" type="file" accept="image/png,image/jpeg,image/webp" />
+          <button type="button" id="clearBase" class="ghost small">Clear</button>
+        </div>
+        <label class="field">
+          <span>Strength <output id="strengthOut">0.7</output></span>
+          <input id="strength" type="range" min="0.01" max="0.99" step="0.01" value="0.7" />
+        </label>
+        <label class="field">
+          <span>Noise <output id="noiseOut">0</output></span>
+          <input id="noise" type="range" min="0" max="0.99" step="0.01" value="0" />
+        </label>
+      </details>
+
+      <button id="generateBtn" class="primary" type="submit">Generate</button>
+      <p class="muted hint">Ctrl/⌘ + Enter to generate</p>
+    </form>
+
+    <section class="panel viewer">
+      <div id="status" class="status" role="status"></div>
+      <div id="output" class="output">
+        <p class="muted placeholder">Your images will appear here.</p>
+      </div>
+      <div id="meta" class="meta"></div>
+      <h2 class="history-title">History</h2>
+      <div id="history" class="history"></div>
+    </section>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog" class="dialog-body">
+      <h2>Settings</h2>
+      <p class="muted" id="tokenHint">
+        Paste your NovelAI persistent API token (Account Settings → Get Persistent API Token).
+        It stays in this browser's localStorage and is only sent to your local server.
+      </p>
+      <label class="field">
+        <span>API token</span>
+        <input id="token" type="password" placeholder="pst-…" />
+      </label>
+      <div class="row end">
+        <button value="cancel" class="ghost">Close</button>
+        <button value="save" id="saveSettings" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="charTpl">
+    <div class="char">
+      <div class="row">
+        <strong class="char-title">Character</strong>
+        <label class="check small"><input type="checkbox" class="c-enabled" checked /> On</label>
+        <button type="button" class="ghost small c-remove">Remove</button>
+      </div>
+      <textarea class="c-prompt" rows="2" placeholder="girl, red hair, school uniform"></textarea>
+      <textarea class="c-uc" rows="1" placeholder="Undesired content for this character"></textarea>
+      <div class="row c-pos">
+        <label class="field compact"><span>X</span>
+          <select class="c-x"><option>0.1</option><option>0.3</option><option selected>0.5</option><option>0.7</option><option>0.9</option></select>
+        </label>
+        <label class="field compact"><span>Y</span>
+          <select class="c-y"><option>0.1</option><option>0.3</option><option selected>0.5</option><option>0.7</option><option>0.9</option></select>
+        </label>
+      </div>
+    </div>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>

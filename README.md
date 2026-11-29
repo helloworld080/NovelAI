@@ -1,0 +1,64 @@
+# NAI Diffusion Studio
+
+A local web UI for generating images with **NovelAI's NAI Diffusion V5 Full** model through the official NovelAI API.
+Generation runs on NovelAI's servers. You need a NovelAI subscription and API token, and each generation costs Anlas as usual.
+
+No dependencies: requires only Node.js 18+.
+
+## Quick start
+
+```bash
+# optional: keep your token on the server instead of in the browser
+export NAI_TOKEN=pst-xxxxxxxxxxxxxxxx
+
+npm start
+# open http://127.0.0.1:3000
+```
+
+If you don't set `NAI_TOKEN`, click **Settings** in the UI and paste your persistent API token
+(NovelAI → Account Settings → *Get Persistent API Token*). It is kept in your browser's localStorage and only sent to the local server.
+
+## Features
+
+- **Models:** NAI Diffusion V5 Full (default), V5 Curated, V4.5 Full/Curated, V4 Full, or any custom model ID
+- **Prompts:** prompt, undesired content, quality tags toggle, UC presets
+- **Multi-character prompts:** up to 6, each with its own undesired content and optional position grid
+- **Image settings:** size presets or custom size (multiples of 64), steps, prompt guidance, guidance rescale, sampler, noise schedule, seed, 1–4 images, Variety+
+- **Image to image:** drag-and-drop or file picker, strength and noise; "Use as base" on any result
+- **Results:** history strip; download, reuse seed and reload settings for any past result
+- Anlas balance shown in the header
+- Every image is also saved to `outputs/` (turn off with `SAVE_OUTPUTS=0`)
+- Form state is remembered between visits; Ctrl/⌘+Enter generates
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NAI_TOKEN` | – | NovelAI persistent API token (optional if entered in the UI) |
+| `PORT` / `HOST` | `3000` / `127.0.0.1` | Where the UI listens. Keep it on localhost unless you add auth, since anyone who can reach it can spend your Anlas when `NAI_TOKEN` is set. |
+| `OUTPUT_DIR` | `./outputs` | Where generated PNGs are saved |
+| `SAVE_OUTPUTS` | `1` | Set to `0` to disable saving to disk |
+| `NAI_IMAGE_API` | `https://image.novelai.net` | Image API base URL |
+| `NAI_MAIN_API` | `https://api.novelai.net` | Account API base URL (Anlas balance) |
+
+## About the V5 model ID
+
+NovelAI's public docs don't list the API identifier for V5. The UI uses `nai-diffusion-5-full` (and `nai-diffusion-5-curated`),
+following the naming of earlier models (`nai-diffusion-4-5-full`, …). If NovelAI rejects it, choose **Custom model ID…** and enter
+the ID the NovelAI web app sends. You can find it in your browser dev tools, Network tab, `generate-image` request, `model` field.
+
+## Project layout
+
+```
+server.js         HTTP server: static files + /api/generate, /api/balance, /api/config
+lib/payload.js    Builds the NovelAI generate-image request (txt2img / img2img, V4+ prompt format)
+lib/zip.js        Minimal zip reader for NovelAI's zipped image responses
+public/           Frontend (index.html, app.js, style.css)
+test/             node:test suite (runs against a mock NovelAI server)
+```
+
+```bash
+npm test
+```
+
+This is an unofficial tool and is not affiliated with NovelAI / Anlatan.
