@@ -39,7 +39,7 @@ If you don't set `NAI_TOKEN`, click **Settings** in the UI and paste your persis
 | `OUTPUT_DIR` | `./outputs` | Where generated PNGs are saved |
 | `SAVE_OUTPUTS` | `1` | Set to `0` to disable saving to disk |
 | `NAI_IMAGE_API` | `https://image.novelai.net` | Image API base URL |
-| `NAI_MAIN_API` | `https://api.novelai.net` | Account API base URL (Anlas balance) |
+| `NAI_ACCOUNT_API` | same as `NAI_IMAGE_API` | Where the Anlas balance is read from (`/user/subscription`). NovelAI moved this off `api.novelai.net` in 2026. |
 
 ## About the V5 model ID
 

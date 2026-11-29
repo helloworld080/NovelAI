@@ -116,6 +116,11 @@ test('anlasFrom adds fixed and purchased Anlas, null when absent', () => {
   assert.equal(anlasFrom(null), null);
 });
 
+test('balance is read from the image host by default', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  assert.match(src, /ACCOUNT_API = process\.env\.NAI_ACCOUNT_API \|\| process\.env\.NAI_MAIN_API \|\| IMAGE_API/);
+});
+
 test('server proxies the Anlas balance', async (t) => {
   let reply = { tier: 3, active: true, trainingStepsLeft: { fixedTrainingStepsLeft: 10000, purchasedTrainingSteps: 2500 } };
   let status = 200;
@@ -126,7 +131,7 @@ test('server proxies the Anlas balance', async (t) => {
     res.end(JSON.stringify(reply));
   });
   await new Promise((r) => mock.listen(0, '127.0.0.1', r));
-  process.env.NAI_MAIN_API = `http://127.0.0.1:${mock.address().port}`;
+  process.env.NAI_ACCOUNT_API = `http://127.0.0.1:${mock.address().port}`;
   delete require.cache[require.resolve('../server')];
   const { server } = require('../server');
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

@@ -12,7 +12,8 @@ const { buildPayload } = require('./lib/payload');
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 3000);
 const IMAGE_API = process.env.NAI_IMAGE_API || 'https://image.novelai.net';
-const MAIN_API = process.env.NAI_MAIN_API || 'https://api.novelai.net';
+// NovelAI retired /user/* on api.novelai.net (400 "update to the image URL"); it is served from the image host now.
+const ACCOUNT_API = process.env.NAI_ACCOUNT_API || process.env.NAI_MAIN_API || IMAGE_API;
 const ENV_TOKEN = (process.env.NAI_TOKEN || '').trim();
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const OUTPUT_DIR = process.env.OUTPUT_DIR ? path.resolve(process.env.OUTPUT_DIR) : path.join(__dirname, 'outputs');
@@ -125,7 +126,7 @@ async function handleBalance(req, res) {
   const token = tokenFor(req);
   let upstream;
   try {
-    upstream = await fetch(`${MAIN_API}/user/subscription`, {
+    upstream = await fetch(`${ACCOUNT_API}/user/subscription`, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': USER_AGENT },
     });
   } catch (e) {
