@@ -53,6 +53,13 @@ function syncQuality() {
   sel.disabled = presets.length === 1;
   const tags = NaiQuality.qualitySuffix(model, sel.value).replace(/^,\s*/, '');
   $('qualityPreview').textContent = tags ? `Adds to the end of your prompt: ${tags}` : '';
+
+  const uc = NaiQuality.ucPresetText(model, Number($('ucPreset').value));
+  const ucEl = $('ucPreview');
+  ucEl.classList.toggle('warn', uc === null);
+  ucEl.textContent = uc === null
+    ? "This UC preset's exact tags aren't known for this model yet, so it isn't applied. Only what you type in Undesired content is used."
+    : uc ? `UC preset adds: ${uc}` : '';
 }
 function writeQualityPreset(v) {
   wantedQuality = v || 'standard';

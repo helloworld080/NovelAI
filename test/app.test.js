@@ -43,8 +43,6 @@ test('quality tag presets match NovelAI docs', () => {
   assert.equal(cap({ model: 'nai-diffusion-4-5-curated', qualityPreset: 'light' }), 'a cat, location, masterpiece, no text, -0.8::feet::, rating:general');
   assert.equal(cap({ model: 'nai-diffusion-4-full' }), 'a cat, no text, best quality, very aesthetic, absurdres');
   assert.equal(cap({ model: 'some-future-model' }), 'a cat');
-  assert.equal(buildPayload({ prompt: 'x, -1.5::watermark::,  \n' }).input, 'x, -1.5::watermark::, very aesthetic, masterpiece, no text');
-  assert.equal(buildPayload({ prompt: 'x,', qualityPreset: 'off' }).input, 'x,'); // untouched when no tags are added
   const { presetsFor } = require('../public/quality');
   assert.deepEqual(presetsFor('nai-diffusion-5-full').map((p) => p.id), ['standard', 'light', 'off']);
   assert.deepEqual(presetsFor('nai-diffusion-4-5-full').map((p) => p.label), ['On', 'Off']);
@@ -433,4 +431,23 @@ test('server notices it is out of date and can be replaced by the launcher', asy
   } finally {
     fs.utimesSync(f, st.atime, st.mtime);
   }
+});
+
+test('matches what novelai.net sent (from its image metadata, V5 Full)', () => {
+  const HEAVY = 'nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page';
+  const p = buildPayload({ prompt: 'hi res\n\n-1.5::watermark::,', negative: '', ucPreset: 0, qualityPreset: 'standard', sampler: 'k_dpmpp_2m' });
+  assert.equal(p.input, 'hi res\n\n-1.5::watermark::,, very aesthetic, masterpiece, no text'); // same double comma as the site
+  assert.equal(p.parameters.negative_prompt, HEAVY);
+  assert.equal(p.parameters.v4_negative_prompt.caption.base_caption, HEAVY);
+  assert.equal(p.parameters.deliberate_euler_ancestral_bug, true);
+  assert.equal(p.parameters.prefer_brownian, false);
+  assert.equal(p.parameters.straight_alpha, true);
+  const ea = buildPayload({ prompt: 'x', sampler: 'k_euler_ancestral' }).parameters;
+  assert.equal(ea.deliberate_euler_ancestral_bug, false);
+  assert.equal(ea.prefer_brownian, true);
+  // typed undesired content goes after the preset; None sends only what was typed
+  assert.equal(buildPayload({ prompt: 'x', negative: 'hat', ucPreset: 0 }).parameters.negative_prompt, `${HEAVY}, hat`);
+  assert.equal(buildPayload({ prompt: 'x', negative: 'hat', ucPreset: 4 }).parameters.negative_prompt, 'hat');
+  // presets not known word for word yet: only what was typed
+  assert.equal(buildPayload({ prompt: 'x', negative: 'hat', ucPreset: 1 }).parameters.negative_prompt, 'hat');
 });

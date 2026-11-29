@@ -21,6 +21,31 @@
 
   const isV5 = (model) => /^nai-diffusion-5(-|$)/.test(String(model || ''));
 
+  // Undesired Content presets, written out the way novelai.net sends them (NovelAI no longer expands
+  // a preset number itself). Copied from the metadata of images made on novelai.net. Presets not
+  // listed here aren't known word for word yet.
+  const UC_IDS = ['heavy', 'light', 'furry', 'human', 'none']; // matches the UC preset menu (0-4)
+  const UC_TEXT = {
+    'nai-diffusion-5-full': {
+      heavy: 'nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page',
+    },
+  };
+  const ucId = (preset) => (typeof preset === 'number' ? UC_IDS[preset] : preset) || 'heavy';
+  /** Preset text for this model, '' for None, or null when it isn't known yet. */
+  function ucPresetText(model, preset) {
+    const id = ucId(preset);
+    if (id === 'none') return '';
+    const base = String(model || '').replace(/-inpainting$/, '');
+    const text = UC_TEXT[base] && UC_TEXT[base][id];
+    return typeof text === 'string' ? text : null;
+  }
+  /** Preset first, then whatever the person typed. */
+  function combineUc(presetText, typed) {
+    const t = String(typed || '').trim();
+    if (!presetText) return t;
+    return t ? `${presetText}, ${t}` : presetText;
+  }
+
   /** Presets the UI should offer for this model, first one is the default. */
   function presetsFor(model) {
     if (isV5(model)) return [
@@ -50,7 +75,7 @@
     return 'standard';
   }
 
-  const api = { presetsFor, qualitySuffix, normalizePreset, isV5 };
+  const api = { presetsFor, qualitySuffix, normalizePreset, isV5, ucPresetText, combineUc, UC_IDS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.NaiQuality = api;
 })(typeof window !== 'undefined' ? window : globalThis);
