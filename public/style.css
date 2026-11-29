@@ -73,6 +73,11 @@ body {
 .muted { color: var(--muted); }
 .hidden { display: none !important; }
 .hint { margin: 0; font-size: 12px; text-align: center; }
+.cost { margin: 0 0 6px; font-size: 13px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cost strong { color: var(--text); }
+.cost .free { color: #2eaa5c; }
+.cost.short, .cost.short strong { color: var(--danger); }
+.cost small { display: block; font-size: 11px; margin-top: 2px; }
 
 input[type=text], input[type=number], input[type=password], select, textarea {
   width: 100%; font: inherit; color: var(--text); background: var(--input);

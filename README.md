@@ -26,7 +26,7 @@ If you don't set `NAI_TOKEN`, click **Settings** in the UI and paste your persis
 - **Image settings:** size presets or custom size (multiples of 64), steps, prompt guidance, guidance rescale, sampler, noise schedule, seed, 1–4 images, Variety+
 - **Image to image:** drag-and-drop or file picker, strength and noise; "Use as base" on any result
 - **Results:** history strip; download, reuse seed and reload settings for any past result
-- Anlas balance shown in the header
+- Anlas balance shown in the header, plus a live cost estimate above the Generate button (accounts for size, steps, number of images, img2img strength and Opus free generations; warns if you don't have enough)
 - Every image is also saved to `outputs/` (turn off with `SAVE_OUTPUTS=0`)
 - Form state is remembered between visits; Ctrl/⌘+Enter generates
 
@@ -53,6 +53,7 @@ the ID the NovelAI web app sends. You can find it in your browser dev tools, Net
 server.js         HTTP server: static files + /api/generate, /api/balance, /api/config
 lib/payload.js    Builds the NovelAI generate-image request (txt2img / img2img, V4+ prompt format)
 lib/zip.js        Minimal zip reader for NovelAI's zipped image responses
+public/anlas.js   Anlas cost estimate (shared by the page and the tests)
 public/           Frontend (index.html, app.js, style.css)
 test/             node:test suite (runs against a mock NovelAI server)
 ```

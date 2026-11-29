@@ -36,6 +36,52 @@ function syncUi() {
   const n = document.querySelectorAll('#characters .char').length;
   $('charCount').textContent = n ? `(${n})` : '';
   document.querySelectorAll('#characters .c-pos').forEach((el) => el.classList.toggle('hidden', !$('useCoords').checked));
+  updateCost();
+}
+
+// ---------- cost estimate ----------
+function currentModel() {
+  return $('model').value === '__custom' ? $('customModel').value.trim() : $('model').value;
+}
+function updateCost() {
+  const el = $('cost');
+  if (!el || !window.NaiAnlas) return;
+  const e = NaiAnlas.estimateAnlas({
+    model: currentModel(),
+    width: $('width').value,
+    height: $('height').value,
+    steps: $('steps').value,
+    nSamples: $('nSamples').value,
+    img2img: Boolean(baseImage),
+    strength: $('strength').value,
+    opus: isOpus,
+  });
+  const n = (v) => v.toLocaleString();
+  const approx = e.approximate ? '~' : '';
+  let html;
+  if (e.total === 0) {
+    html = 'Cost: <strong class="free">Free</strong> (Opus)';
+  } else {
+    html = `Cost: <strong>${approx}${n(e.total)} Anlas</strong>`;
+    if (e.nSamples > 1) {
+      html += e.opusFree
+        ? ` <span>(${n(e.perImage)} each, 1st free with Opus)</span>`
+        : ` <span>(${n(e.perImage)} each × ${e.nSamples})</span>`;
+    }
+  }
+  let note = '';
+  const short = lastAnlas !== null && e.total > lastAnlas;
+  if (short) note = `Not enough Anlas: you have ${n(lastAnlas)}`;
+  else if (isOpus && !e.opusFree) {
+    const why = [];
+    if (e.width * e.height > NaiAnlas.OPUS_FREE_MAX_PIXELS) why.push('1024×1024 or smaller');
+    if (e.steps > NaiAnlas.OPUS_FREE_MAX_STEPS) why.push(`${NaiAnlas.OPUS_FREE_MAX_STEPS} steps or fewer`);
+    note = `Opus free images need ${why.join(' and ')}`;
+  } else if (e.approximate) note = 'Rough estimate: custom model';
+  if (note) html += `<small>${escapeHtml(note)}</small>`;
+  el.innerHTML = html;
+  el.classList.toggle('short', short);
+  el.title = 'Estimated from size, steps, number of images and img2img strength. NovelAI has the final say.';
 }
 function saveState() {
   const state = Object.fromEntries(FIELDS.map((id) => [id, readField(id)]));
@@ -82,6 +128,7 @@ function setBaseImage(dataUrl) {
   $('baseImage').src = dataUrl || '';
   $('baseImageWrap').classList.toggle('empty', !dataUrl);
   $('generateBtn').textContent = dataUrl ? 'Generate (img2img)' : 'Generate';
+  updateCost();
 }
 function loadFileAsBase(file) {
   if (!file || !file.type.startsWith('image/')) return;
@@ -113,6 +160,7 @@ function authHeaders() {
 // ---------- live Anlas balance ----------
 const BALANCE_POLL_MS = 15000;
 let lastAnlas = null;
+let isOpus = false;
 let balanceInFlight = false;
 let lastBalanceError = '';
 
@@ -147,6 +195,8 @@ async function refreshBalance() {
     if (typeof j.anlas !== 'number') throw new Error('The server did not return an Anlas number');
     if (lastAnlas !== null && j.anlas !== lastAnlas) showBalanceDelta(j.anlas - lastAnlas);
     lastAnlas = j.anlas;
+    isOpus = Boolean(j.opus);
+    updateCost();
     if (lastBalanceError && $('status').textContent.startsWith("Couldn't load Anlas")) setStatus('');
     lastBalanceError = '';
     renderBalance(j.anlas.toLocaleString(), 'ok',
@@ -185,7 +235,7 @@ async function generate(ev) {
   if (!hasServerToken && !store.get('nai.token', '')) { setStatus('Add your NovelAI API token in Settings.', true); $('settings').showModal(); return; }
   saveState();
 
-  const model = $('model').value === '__custom' ? $('customModel').value.trim() : $('model').value;
+  const model = currentModel();
   const body = {
     model,
     prompt: $('prompt').value,
@@ -223,7 +273,6 @@ async function generate(ev) {
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-    if (typeof j.anlas !== 'number') throw new Error('The server did not return an Anlas number');
     const secs = ((performance.now() - started) / 1000).toFixed(1);
     setStatus(`Done in ${secs}s${j.saved?.length ? ` · saved to outputs/` : ''}`);
     const entry = { images: j.images, seed: j.seed, model: j.model, action: j.action, params: body };

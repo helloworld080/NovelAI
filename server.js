@@ -156,7 +156,9 @@ async function handleBalance(req, res) {
     console.error('[balance] no Anlas fields in NovelAI reply. Keys:', Object.keys(j || {}).join(', '));
     return sendJson(res, 502, { error: 'NovelAI\'s reply had no Anlas balance in it (see the terminal for details)' });
   }
-  sendJson(res, 200, { tier: j.tier, active: j.active, anlas });
+  const perks = j.perks || {};
+  const opus = Boolean(j.active) && (j.tier === 3 || Boolean(perks.unlimitedImageGeneration));
+  sendJson(res, 200, { tier: j.tier, active: j.active, opus, anlas });
 }
 
 // Anlas = fixed (subscription) + purchased. Returns null if neither field is present.

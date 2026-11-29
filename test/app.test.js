@@ -141,7 +141,7 @@ test('server proxies the Anlas balance', async (t) => {
 
   let r = await get();
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { tier: 3, active: true, anlas: 12500 });
+  assert.deepEqual(await r.json(), { tier: 3, active: true, opus: true, anlas: 12500 });
   assert.equal(auth, 'Bearer pst-bal');
 
   reply = { tier: 3, active: true };
@@ -153,4 +153,34 @@ test('server proxies the Anlas balance', async (t) => {
   r = await get();
   assert.equal(r.status, 401);
   assert.match((await r.json()).error, /Invalid accessToken.*Settings/);
+});
+
+test('estimateAnlas matches the reference SDK numbers', () => {
+  const { estimateAnlas } = require('../public/anlas');
+  const base = { model: 'nai-diffusion-4-5-full', width: 1024, height: 1024, steps: 28 };
+  let e = estimateAnlas({ ...base, nSamples: 2 });
+  assert.equal(e.perImage, 20);
+  assert.equal(e.total, 40);
+  assert.equal(e.opusFree, false);
+
+  e = estimateAnlas({ ...base, nSamples: 1, opus: true });
+  assert.equal(e.total, 0);
+  assert.equal(e.opusFree, true);
+
+  e = estimateAnlas({ ...base, nSamples: 3, opus: true });
+  assert.equal(e.total, 40); // first one free
+
+  e = estimateAnlas({ ...base, steps: 23, nSamples: 1, img2img: true, strength: 0.7 });
+  assert.equal(e.perImage, 12);
+
+  // Opus perk doesn't apply above 1024x1024 or 28 steps
+  assert.equal(estimateAnlas({ ...base, width: 832, height: 1216, nSamples: 1, opus: true }).opusFree, true);
+  assert.equal(estimateAnlas({ ...base, width: 1216, height: 1216, nSamples: 1, opus: true }).opusFree, false);
+  assert.equal(estimateAnlas({ ...base, steps: 29, nSamples: 1, opus: true }).opusFree, false);
+
+  // V5 default size, custom model flagged approximate, sizes rounded like the request
+  assert.equal(estimateAnlas({ model: 'nai-diffusion-5-full', width: 832, height: 1216, steps: 28, nSamples: 1 }).approximate, false);
+  assert.equal(estimateAnlas({ model: 'something-new', width: 832, height: 1216, steps: 28 }).approximate, true);
+  const r = estimateAnlas({ width: 1000, height: 3000, steps: 28 });
+  assert.deepEqual([r.width, r.height], [1024, 2048]);
 });
