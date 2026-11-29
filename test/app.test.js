@@ -546,11 +546,11 @@ test('suggestions add Danbooru tags NovelAI left out, and keep underage tags out
 
   const tags = await get('silv');
   assert.deepEqual(tags.map((x) => [x.tag, x.source, x.kind || '', x.alias || '']), [
-    ['silver hair', 'novelai', '', ''],
-    ['grey hair', 'danbooru', '', 'silver hair'], // Danbooru's own suggestions first: its name for what was typed
-    ['long silver hair', 'danbooru', '', ''], // then any tag containing the text, most-used first
+    ['silver hair', 'novelai', '', ''], // starts with what was typed; NovelAI's first
+    ['grey hair', 'danbooru', '', 'silver hair'], // Danbooru's name for what was typed
     ['silver trim', 'danbooru', '', ''],
     ['silver (character)', 'danbooru', 'character', ''],
+    ['long silver hair', 'danbooru', '', ''], // the typed text starts a later word
   ]);
   const ac = seen.find((x) => x.path === '/autocomplete.json');
   assert.equal(ac['search[query]'], 'silv');
@@ -570,4 +570,32 @@ test('suggestions add Danbooru tags NovelAI left out, and keep underage tags out
   const off = await get('silver tr', '&danbooru=0'); // switched off in Settings
   assert.equal(seen.length, before);
   assert.ok(off.every((x) => x.source === 'novelai'));
+});
+
+test('suggestions put the tag you are typing first, even when NovelAI hides it', async (t) => {
+  const nai = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    // what NovelAI really returned for "covered nip": loosely related guesses, not the tag itself
+    res.end(JSON.stringify({ tags: ['cover', 'ninku', 'nir', 'nibi', 'nitro man', 'ninlil', 'nissin', 'covering', 'ninpo', 'nilo']
+      .map((tag, i) => ({ tag, count: 10000 - i, confidence: 0.5 })) }));
+  });
+  const dan = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(req.url.startsWith('/autocomplete.json') ? [] : [
+      { name: 'covered_nipples', post_count: 209651, category: 0 },
+      { name: 'nipples_covered_by_hair', post_count: 900, category: 0 },
+    ]));
+  });
+  await Promise.all([nai, dan].map((s) => new Promise((r) => s.listen(0, '127.0.0.1', r))));
+  process.env.NAI_IMAGE_API = `http://127.0.0.1:${nai.address().port}`;
+  process.env.NAI_DANBOORU_API = `http://127.0.0.1:${dan.address().port}`;
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); nai.close(); dan.close(); delete process.env.NAI_DANBOORU_API; });
+  const r = await fetch(`http://127.0.0.1:${server.address().port}/api/suggest-tags?model=nai-diffusion-5-full&prompt=covered%20nip`, { headers: { 'X-NAI-Token': 'pst-s' } });
+  const tags = (await r.json()).tags.map((x) => x.tag);
+  assert.equal(tags[0], 'covered nipples');
+  assert.equal(tags[1], 'nipples covered by hair'); // both typed words start words in it
+  assert.equal(tags[2], 'cover'); // then NovelAI's own guesses, in its order
 });

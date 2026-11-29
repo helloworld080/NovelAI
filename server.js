@@ -423,14 +423,35 @@ async function handleSuggest(req, res) {
   const danTags = dan.value || [];
   const ordered = /^artist:/i.test(query) ? [...danTags, ...naiTags] : [...naiTags, ...danTags];
   const seen = new Set();
-  const tags = [];
+  const unique = [];
   for (const t of ordered) {
     const k = norm(t.tag);
     if (seen.has(k) || !allowedTag(t.tag)) continue;
     seen.add(k);
-    tags.push(t);
-    if (tags.length >= MAX_SUGGESTIONS) break;
+    unique.push(t);
   }
+  // Rank by how well each tag matches what was typed, so e.g. "nude" isn't buried under NovelAI's
+  // loosely related guesses (it suggests "bikini", "underwear"... for "nude").
+  const typed = norm(query).replace(/^artist:/, '');
+  const tier = (t) => {
+    const name = norm(t.tag).replace(/^artist:/, '');
+    const alias = t.alias ? norm(t.alias) : '';
+    if (name === typed || alias === typed) return 0; // exact
+    if (name.startsWith(typed) || alias.startsWith(typed)) return 1; // starts with what was typed
+    const words = typed.split(' ');
+    const nameWords = name.split(' ');
+    if (words.every((w) => nameWords.some((n) => n.startsWith(w)))) return 2; // every typed word starts a word
+    return t.source === 'novelai' ? 3 : 4; // NovelAI's related guesses, then the rest
+  };
+  const tags = unique
+    .map((t, i) => ({ t, i, tier: tier(t) }))
+    // Same tier: NovelAI's own tags first (its model knows them), then most-used (NovelAI caps counts at 10k).
+    .sort((a, b) => (a.tier - b.tier)
+      || (a.tier <= 2 ? (b.t.source === 'novelai') - (a.t.source === 'novelai') : 0)
+      || (a.tier <= 2 ? b.t.count - a.t.count : 0)
+      || (a.i - b.i))
+    .slice(0, MAX_SUGGESTIONS)
+    .map((x) => x.t);
   if (suggestCache.size >= SUGGEST_CACHE_MAX) suggestCache.delete(suggestCache.keys().next().value);
   suggestCache.set(key, tags);
   sendJson(res, 200, { tags });
