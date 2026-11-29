@@ -451,3 +451,45 @@ test('matches what novelai.net sent (from its image metadata, V5 Full)', () => {
   // presets not known word for word yet: only what was typed
   assert.equal(buildPayload({ prompt: 'x', negative: 'hat', ucPreset: 1 }).parameters.negative_prompt, 'hat');
 });
+
+test('import settings from a NovelAI image round-trips to the same request', () => {
+  const zlib = require('node:zlib');
+  const { pngText, settingsFromNovelAI } = require('../public/importmeta');
+  const HEAVY = 'nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page';
+  const comment = {
+    prompt: 'a cat, sitting,, very aesthetic, amazing quality, no text', uc: `${HEAVY}, hat`,
+    steps: 28, scale: 10, cfg_rescale: 0.5, sampler: 'k_dpmpp_2m', noise_schedule: 'karras', seed: 865754320,
+    width: 832, height: 1216, n_samples: 1, skip_cfg_above_sigma: null, request_type: 'PromptGenerateRequest',
+    v4_prompt: { caption: { base_caption: 'a cat, sitting,, very aesthetic, amazing quality, no text',
+      char_captions: [{ char_caption: 'girl, red hair', centers: [{ x: 0.724, y: 0.52 }] }] }, use_coords: false, use_order: true },
+    v4_negative_prompt: { caption: { base_caption: `${HEAVY}, hat`, char_captions: [{ char_caption: 'glasses', centers: [{ x: 0.724, y: 0.52 }] }] }, legacy_uc: false },
+  };
+  const chunk = (type, data) => {
+    const td = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32 ? zlib.crc32(td) : 0);
+    return Buffer.concat([len, td, crc]);
+  };
+  const text = (k, v) => chunk('tEXt', Buffer.concat([Buffer.from(k, 'latin1'), Buffer.from([0]), Buffer.from(v, 'utf8')]));
+  const iendAt = PNG.length - 12;
+  const png = Buffer.concat([PNG.subarray(0, iendAt), text('Source', 'NovelAI Diffusion V5 0ADF9AB7'), text('Comment', JSON.stringify(comment)), PNG.subarray(iendAt)]);
+
+  const meta = pngText(png);
+  const { params, notes } = settingsFromNovelAI(meta, 'nai-diffusion-4-5-full');
+  assert.equal(params.model, 'nai-diffusion-5-full');
+  assert.deepEqual(notes, []);
+  assert.equal(params.prompt, 'a cat, sitting,');
+  assert.equal(params.qualityPreset, 'light');
+  assert.equal(params.ucPreset, 0);
+  assert.equal(params.negative, 'hat');
+  assert.deepEqual(params.characters, [{ prompt: 'girl, red hair', uc: 'glasses', x: 0.724, y: 0.52, enabled: true }]);
+
+  const p = buildPayload(params);
+  assert.equal(p.input, comment.prompt);
+  assert.equal(p.parameters.negative_prompt, comment.uc);
+  assert.deepEqual(p.parameters.v4_prompt.caption.char_captions, comment.v4_prompt.caption.char_captions);
+  for (const k of ['steps', 'scale', 'cfg_rescale', 'sampler', 'noise_schedule', 'seed', 'width', 'height']) assert.equal(p.parameters[k], comment[k], k);
+
+  assert.throws(() => settingsFromNovelAI(pngText(PNG), 'x'), /No NovelAI settings/);
+  assert.throws(() => pngText(Buffer.from('nope')), /Not a PNG/);
+});

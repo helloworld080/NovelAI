@@ -192,3 +192,6 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
 .restart-banner { background: #b3261e; color: #fff; padding: 10px 16px; font-size: 13px; text-align: center; }
 .restart-banner strong { color: #fff; }
+
+.import-btn { display: block; text-align: center; cursor: pointer; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: 13px; color: var(--muted); }
+.import-btn:hover, .import-btn.drag { border-color: var(--accent); color: var(--text); }

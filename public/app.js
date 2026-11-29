@@ -163,8 +163,15 @@ function addCharacter(c = {}) {
   node.querySelector('.c-prompt').value = c.prompt || '';
   node.querySelector('.c-uc').value = c.uc || '';
   node.querySelector('.c-enabled').checked = c.enabled !== false;
-  if (c.x !== undefined) node.querySelector('.c-x').value = String(c.x);
-  if (c.y !== undefined) node.querySelector('.c-y').value = String(c.y);
+  // Positions from an imported image can be anything (e.g. 0.724); add them to the menu if needed.
+  const setPos = (sel, v) => {
+    if (v === undefined || v === null) return;
+    const val = String(Math.round(Number(v) * 1000) / 1000);
+    if (![...sel.options].some((o) => o.value === val)) sel.add(new Option(val, val));
+    sel.value = val;
+  };
+  setPos(node.querySelector('.c-x'), c.x);
+  setPos(node.querySelector('.c-y'), c.y);
   node.querySelector('.c-remove').addEventListener('click', () => { node.remove(); renumber(); syncUi(); saveState(); });
   $('characters').appendChild(node);
   renumber();
@@ -550,8 +557,10 @@ function applyParams(p) {
   writeField('seed', p.seed === '' ? '' : p.seed);
   $('characters').innerHTML = '';
   (p.characters || []).forEach(addCharacter);
-  $('refs').innerHTML = '';
-  (p.references || []).forEach((r) => addReferenceFromSrc(r.image, { ...r, prepared: true }));
+  if (Array.isArray(p.references)) { // imported settings don't carry reference images: keep the current ones
+    $('refs').innerHTML = '';
+    p.references.forEach((r) => addReferenceFromSrc(r.image, { ...r, prepared: true }));
+  }
   syncUi(); saveState();
 }
 function openLightbox(src) {
@@ -578,6 +587,22 @@ async function saveShareSetting(token) {
     setStatus(share ? 'Your phone can now use this token.' : 'Stopped sharing the token with other devices.');
   } catch (e) {
     setStatus(`Couldn't save the sharing setting: ${escapeHtml(e.message)}`, true);
+  }
+}
+
+// ---------- import settings from a NovelAI image ----------
+async function importFromImage(file) {
+  if (!file) return;
+  try {
+    const text = NaiImport.pngText(await file.arrayBuffer());
+    const { params, notes } = NaiImport.settingsFromNovelAI(text, currentModel());
+    applyParams(params);
+    if (params.characters.length) $('charSection').open = true;
+    setStatus(`Loaded the settings from <b>${escapeHtml(file.name)}</b> (seed ${escapeHtml(String(params.seed))}).`
+      + (notes.length ? `<br><span class="muted">${notes.map(escapeHtml).join('<br>')}</span>` : ''));
+    if (narrow()) $('status').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (e) {
+    setStatus(`Couldn't load settings from ${escapeHtml(file.name)}: ${escapeHtml(e.message)}`, true);
   }
 }
 
@@ -610,6 +635,12 @@ async function init() {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) generate(e);
   });
   $('addChar').addEventListener('click', () => { addCharacter(); $('charSection').open = true; saveState(); });
+
+  $('importFile').addEventListener('change', (e) => { importFromImage(e.target.files[0]); e.target.value = ''; });
+  const imp = $('importBtn');
+  imp.addEventListener('dragover', (e) => { e.preventDefault(); imp.classList.add('drag'); });
+  imp.addEventListener('dragleave', () => imp.classList.remove('drag'));
+  imp.addEventListener('drop', (e) => { e.preventDefault(); imp.classList.remove('drag'); importFromImage(e.dataTransfer.files[0]); });
 
   $('refFile').addEventListener('change', (e) => { addReferenceFiles(e.target.files); e.target.value = ''; });
   const refDrop = $('refDrop');

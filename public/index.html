@@ -32,6 +32,10 @@
 
   <main class="layout">
     <form id="genForm" class="panel controls" autocomplete="off">
+      <label id="importBtn" class="import-btn" title="Pick or drop an image downloaded from NovelAI to copy its prompt, seed and settings">
+        Import settings from a NovelAI image
+        <input id="importFile" type="file" accept="image/png" hidden />
+      </label>
       <label class="field">
         <span>Model</span>
         <select id="model">
@@ -264,6 +268,7 @@
 
   <script src="quality.js"></script>
   <script src="anlas.js"></script>
+  <script src="importmeta.js"></script>
   <script src="suggest.js"></script>
   <script src="app.js"></script>
 </body>
