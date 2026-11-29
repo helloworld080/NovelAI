@@ -80,9 +80,10 @@
     // Undesired content: strip a known preset from the front.
     let negative = String((c.v4_negative_prompt && c.v4_negative_prompt.caption && c.v4_negative_prompt.caption.base_caption) ?? c.uc ?? '');
     let ucPreset = 4; // None: everything goes in the box as-is
-    for (let i = 0; i < 4; i++) {
-      const t = Q.ucPresetText(model, i);
-      if (!t) continue;
+    // Longest preset first: Human Focus is Heavy plus a few tags, so Heavy would match it too.
+    const presets = [0, 1, 2, 3].map((i) => [i, Q.ucPresetText(model, i)]).filter(([, t]) => t)
+      .sort((a, b) => b[1].length - a[1].length);
+    for (const [i, t] of presets) {
       if (negative === t) { negative = ''; ucPreset = i; break; }
       if (negative.startsWith(t + ', ')) { negative = negative.slice(t.length + 2); ucPreset = i; break; }
     }

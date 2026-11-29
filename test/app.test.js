@@ -448,8 +448,13 @@ test('matches what novelai.net sent (from its image metadata, V5 Full)', () => {
   // typed undesired content goes after the preset; None sends only what was typed
   assert.equal(buildPayload({ prompt: 'x', negative: 'hat', ucPreset: 0 }).parameters.negative_prompt, `${HEAVY}, hat`);
   assert.equal(buildPayload({ prompt: 'x', negative: 'hat', ucPreset: 4 }).parameters.negative_prompt, 'hat');
-  // presets not known word for word yet: only what was typed
-  assert.equal(buildPayload({ prompt: 'x', negative: 'hat', ucPreset: 1 }).parameters.negative_prompt, 'hat');
+  // all four V5 Full presets, as novelai.net sends them
+  const uc = (n) => buildPayload({ prompt: 'x', ucPreset: n }).parameters.negative_prompt;
+  assert.match(uc(1), /^nsfw, lowres, bad hands, bad anatomy, .*0::ai-generated::$/);
+  assert.match(uc(2), /^nsfw, \{worst quality\}, distracting watermark, .*, comic$/);
+  assert.equal(uc(3), `${HEAVY}, @_@, mismatched pupils, glowing eyes, bad anatomy`);
+  // a model whose presets aren't known word for word yet: only what was typed
+  assert.equal(buildPayload({ prompt: 'x', model: 'nai-diffusion-5-curated', negative: 'hat', ucPreset: 1 }).parameters.negative_prompt, 'hat');
 });
 
 test('import settings from a NovelAI image round-trips to the same request', () => {
@@ -490,6 +495,12 @@ test('import settings from a NovelAI image round-trips to the same request', () 
   assert.deepEqual(p.parameters.v4_prompt.caption.char_captions, comment.v4_prompt.caption.char_captions);
   for (const k of ['steps', 'scale', 'cfg_rescale', 'sampler', 'noise_schedule', 'seed', 'width', 'height']) assert.equal(p.parameters[k], comment[k], k);
 
+  // Human Focus starts with the whole Heavy list: it must still be recognised as Human Focus
+  const human = `${HEAVY}, @_@, mismatched pupils, glowing eyes, bad anatomy`;
+  const humanMeta = { Source: meta.Source, Comment: JSON.stringify({ ...comment, uc: human, v4_negative_prompt: { caption: { base_caption: human, char_captions: [] } } }) };
+  const h = settingsFromNovelAI(humanMeta, 'nai-diffusion-5-full').params;
+  assert.equal(h.ucPreset, 3);
+  assert.equal(h.negative, '');
   assert.throws(() => settingsFromNovelAI(pngText(PNG), 'x'), /No NovelAI settings/);
   assert.throws(() => pngText(Buffer.from('nope')), /Not a PNG/);
 });
