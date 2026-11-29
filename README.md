@@ -49,7 +49,7 @@ The PC has to be on with the app running.
 ## Features
 
 - **Models:** NAI Diffusion V5 Full (default), V5 Curated, V4.5 Full/Curated, V4 Full, or any custom model ID
-- **Prompts:** prompt, undesired content, quality tags toggle, UC presets
+- **Prompts:** prompt, undesired content, UC presets, and a **Quality tags** picker (V5: Standard / Light / Off; older models: On / Off) that shows exactly which tags get added. Tags are NovelAI's own, added to the end of the prompt like novelai.net does.
 - **Tag suggestions while typing** (like novelai.net) in every prompt box: ↑/↓ to pick, Enter or Tab to insert, Esc to close. Free (no Anlas). Turn off in Settings.
 - **Multi-character prompts:** up to 6, each with its own undesired content and optional position grid
 - **Image settings:** size presets or custom size (multiples of 64), steps, prompt guidance, guidance rescale, sampler, noise schedule, seed, 1–4 images, Variety+
@@ -86,6 +86,7 @@ server.js         HTTP server: static files + /api/generate, /api/balance, /api/
 lib/payload.js    Builds the NovelAI generate-image request (txt2img / img2img, V4+ prompt format)
 lib/zip.js        Minimal zip reader for NovelAI's zipped image responses
 public/anlas.js   Anlas cost estimate (shared by the page and the tests)
+public/quality.js Quality tags per model (shared by the page and the server)
 public/suggest.js Tag autocomplete dropdown for the prompt boxes
 public/           Frontend (index.html, app.js, style.css, login.html, icons, manifest)
 test/             node:test suite (runs against a mock NovelAI server)

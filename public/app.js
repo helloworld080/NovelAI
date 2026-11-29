@@ -6,7 +6,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 
-const FIELDS = ['model', 'customModel', 'prompt', 'negative', 'qualityToggle', 'ucPreset', 'useCoords', 'sizePreset',
+const FIELDS = ['model', 'customModel', 'prompt', 'negative', 'qualityPreset', 'ucPreset', 'useCoords', 'sizePreset',
   'width', 'height', 'steps', 'scale', 'cfgRescale', 'sampler', 'noiseSchedule', 'seed', 'nSamples', 'variety',
   'strength', 'noise'];
 const SLIDERS = ['steps', 'scale', 'cfgRescale', 'strength', 'noise'];
@@ -37,7 +37,30 @@ function writeField(id, v) {
   if (v === undefined || v === null) return;
   if (el.type === 'checkbox') el.checked = Boolean(v); else el.value = v;
 }
+// Quality-tag choices depend on the model (V5: Standard / Light / Off; older: On / Off).
+let wantedQuality = 'standard'; // what the person picked, kept when switching models
+function syncQuality() {
+  const sel = $('qualityPreset');
+  const model = $('model').value === '__custom' ? $('customModel').value.trim() : $('model').value;
+  const presets = NaiQuality.presetsFor(model);
+  const key = presets.map((p) => p.id + p.label).join();
+  if (sel.dataset.key !== key) {
+    sel.innerHTML = presets.map((p) => `<option value="${p.id}">${p.label}</option>`).join('');
+    sel.dataset.key = key;
+  }
+  sel.value = presets.some((p) => p.id === wantedQuality) ? wantedQuality
+    : wantedQuality === 'light' && presets.some((p) => p.id === 'standard') ? 'standard' : presets[0].id;
+  sel.disabled = presets.length === 1;
+  const tags = NaiQuality.qualitySuffix(model, sel.value).replace(/^,\s*/, '');
+  $('qualityPreview').textContent = tags ? `Adds to the end of your prompt: ${tags}` : '';
+}
+function writeQualityPreset(v) {
+  wantedQuality = v || 'standard';
+  syncQuality();
+}
+
 function syncUi() {
+  syncQuality();
   SLIDERS.forEach((id) => { $(id + 'Out').textContent = $(id).value; });
   $('customModelWrap').classList.toggle('hidden', $('model').value !== '__custom');
   $('customSize').classList.toggle('hidden', $('sizePreset').value !== 'custom');
@@ -122,7 +145,8 @@ function saveState() {
 function loadState() {
   const s = store.get('nai.form');
   if (!s) return;
-  FIELDS.forEach((id) => writeField(id, s[id]));
+  FIELDS.forEach((id) => { if (id !== 'qualityPreset') writeField(id, s[id]); });
+  writeQualityPreset(NaiQuality.normalizePreset(s)); // older saves had an on/off qualityToggle
   (s.characters || []).forEach(addCharacter);
 }
 
@@ -401,7 +425,7 @@ async function generate(ev) {
     model,
     prompt: $('prompt').value,
     negative: $('negative').value,
-    qualityToggle: $('qualityToggle').checked,
+    qualityPreset: $('qualityPreset').value,
     ucPreset: Number($('ucPreset').value),
     width: Number($('width').value),
     height: Number($('height').value),
@@ -508,7 +532,8 @@ function applyParams(p) {
   const known = [...$('model').options].some((o) => o.value === p.model);
   writeField('model', known ? p.model : '__custom');
   if (!known) writeField('customModel', p.model);
-  ['prompt', 'negative', 'qualityToggle', 'ucPreset', 'steps', 'scale', 'cfgRescale', 'sampler', 'noiseSchedule',
+  writeQualityPreset(NaiQuality.normalizePreset(p));
+  ['prompt', 'negative', 'ucPreset', 'steps', 'scale', 'cfgRescale', 'sampler', 'noiseSchedule',
     'nSamples', 'variety', 'useCoords'].forEach((k) => writeField(k, p[k]));
   const preset = `${p.width}x${p.height}`;
   const hasPreset = [...$('sizePreset').options].some((o) => o.value === preset);
@@ -568,6 +593,8 @@ async function init() {
   startBalancePolling();
 
   $('genForm').addEventListener('submit', generate);
+  // Runs before the form's own listeners (the select is the event target), so syncUi keeps the new choice.
+  ['input', 'change'].forEach((ev) => $('qualityPreset').addEventListener(ev, (e) => { wantedQuality = e.target.value; }));
   $('genForm').addEventListener('input', () => { syncUi(); saveState(); });
   $('genForm').addEventListener('change', () => { syncUi(); saveState(); });
   document.addEventListener('keydown', (e) => {

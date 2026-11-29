@@ -186,3 +186,6 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .file-btn { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font-size: 12px; }
 .file-btn:hover { border-color: var(--accent); }
 .warn { color: var(--danger); margin: 8px 0 0; }
+
+.quality-preview { margin: -4px 0 0; word-break: break-word; }
+.quality-preview:empty { display: none; }

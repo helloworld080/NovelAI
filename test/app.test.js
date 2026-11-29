@@ -25,11 +25,27 @@ test('buildPayload defaults to V5 Full txt2img', () => {
   const p = buildPayload({ prompt: 'a cat', seed: 42 });
   assert.equal(p.model, 'nai-diffusion-5-full');
   assert.equal(p.action, 'generate');
-  assert.equal(p.input, 'a cat');
   assert.equal(p.parameters.seed, 42);
   assert.equal(p.parameters.width, 832);
   assert.equal(p.parameters.height, 1216);
-  assert.equal(p.parameters.v4_prompt.caption.base_caption, 'a cat');
+  assert.equal(p.parameters.v4_prompt.caption.base_caption, 'a cat, very aesthetic, masterpiece, no text');
+  assert.equal(p.input, 'a cat, very aesthetic, masterpiece, no text');
+  assert.equal(p.parameters.qualityToggle, false); // tags are added by us, not twice by NovelAI
+});
+
+test('quality tag presets match NovelAI docs', () => {
+  const cap = (o) => buildPayload({ prompt: 'a cat', ...o }).input;
+  assert.equal(cap({ qualityPreset: 'light' }), 'a cat, very aesthetic, amazing quality, no text');
+  assert.equal(cap({ qualityPreset: 'off' }), 'a cat');
+  assert.equal(cap({ qualityToggle: false }), 'a cat'); // old saved setting
+  assert.equal(cap({ model: 'nai-diffusion-5-curated', qualityPreset: 'standard' }), 'a cat, very aesthetic, masterpiece, no text');
+  assert.equal(cap({ model: 'nai-diffusion-4-5-full' }), 'a cat, location, very aesthetic, masterpiece, no text');
+  assert.equal(cap({ model: 'nai-diffusion-4-5-curated', qualityPreset: 'light' }), 'a cat, location, masterpiece, no text, -0.8::feet::, rating:general');
+  assert.equal(cap({ model: 'nai-diffusion-4-full' }), 'a cat, no text, best quality, very aesthetic, absurdres');
+  assert.equal(cap({ model: 'some-future-model' }), 'a cat');
+  const { presetsFor } = require('../public/quality');
+  assert.deepEqual(presetsFor('nai-diffusion-5-full').map((p) => p.id), ['standard', 'light', 'off']);
+  assert.deepEqual(presetsFor('nai-diffusion-4-5-full').map((p) => p.label), ['On', 'Off']);
 });
 
 test('buildPayload handles characters, sizes, img2img', () => {
