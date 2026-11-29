@@ -55,10 +55,8 @@ function syncUi() {
 function currentModel() {
   return $('model').value === '__custom' ? $('customModel').value.trim() : $('model').value;
 }
-function updateCost() {
-  const el = $('cost');
-  if (!el || !window.NaiAnlas) return;
-  const e = NaiAnlas.estimateAnlas({
+function currentEstimate() {
+  return NaiAnlas.estimateAnlas({
     model: currentModel(),
     width: $('width').value,
     height: $('height').value,
@@ -67,7 +65,19 @@ function updateCost() {
     img2img: Boolean(baseImage),
     strength: $('strength').value,
     opus: isOpus,
+    freeLimits,
+    usage: opusUsage,
   });
+}
+function fmtWait(secs) {
+  if (!secs) return '';
+  const m = Math.round(secs / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+function updateCost() {
+  const el = $('cost');
+  if (!el || !window.NaiAnlas) return;
+  const e = currentEstimate();
   const n = (v) => v.toLocaleString();
   const approx = e.approximate ? '~' : '';
   let html;
@@ -77,18 +87,24 @@ function updateCost() {
     html = `Cost: <strong>${approx}${n(e.total)} Anlas</strong>`;
     if (e.nSamples > 1) {
       html += e.opusFree
-        ? ` <span>(${n(e.perImage)} each, 1st free with Opus)</span>`
+        ? ` <span>(${n(e.perImage)} each, ${e.free === 1 ? '1st' : `${e.free}`} free with Opus)</span>`
         : ` <span>(${n(e.perImage)} each × ${e.nSamples})</span>`;
     }
   }
   let note = '';
   const short = lastAnlas !== null && e.total > lastAnlas;
   if (short) note = `Not enough Anlas: you have ${n(lastAnlas)}`;
-  else if (isOpus && !e.opusFree) {
+  else if (isOpus && e.allowanceUsedUp) {
+    const wait = fmtWait(opusUsage && opusUsage.timeUntilNextPercent);
+    note = `Opus allowance for V5 is used up, so V5 images cost Anlas${wait ? ` (refilling, +1% in ${wait})` : ''}. V4.5 is still free.`;
+  } else if (isOpus && !e.opusFree) {
     const why = [];
-    if (e.width * e.height > NaiAnlas.OPUS_FREE_MAX_PIXELS) why.push('1024×1024 or smaller');
+    if (baseImage) why.push('no base image');
     if (e.steps > NaiAnlas.OPUS_FREE_MAX_STEPS) why.push(`${NaiAnlas.OPUS_FREE_MAX_STEPS} steps or fewer`);
+    if (!why.length) why.push('a smaller size');
     note = `Opus free images need ${why.join(' and ')}`;
+  } else if (e.usesAllowance && opusUsage) {
+    note = `Uses your Opus V5 allowance (${opusUsage.percent}% left)`;
   } else if (e.approximate) note = 'Rough estimate: custom model';
   if (note) html += `<small>${escapeHtml(note)}</small>`;
   el.innerHTML = html;
@@ -173,7 +189,8 @@ function authHeaders() {
 const BALANCE_POLL_MS = 15000;
 let lastAnlas = null;
 let isOpus = false;
-let balanceInFlight = false;
+let freeLimits = [];
+let opusUsage = null;
 let lastBalanceError = '';
 
 function renderBalance(text, state, title) {
@@ -191,14 +208,18 @@ function showBalanceDelta(diff) {
   clearTimeout(showBalanceDelta.t);
   showBalanceDelta.t = setTimeout(() => d.classList.remove('show'), 2600);
 }
-async function refreshBalance() {
+// One balance request at a time; callers that arrive meanwhile share its result.
+let balancePromise = null;
+function refreshBalance() {
+  if (!balancePromise) balancePromise = doRefreshBalance().finally(() => { balancePromise = null; });
+  return balancePromise;
+}
+async function doRefreshBalance() {
   if (!hasServerToken && !store.get('nai.token', '')) {
     lastAnlas = null;
     renderBalance('–', 'empty', 'No token yet: open Settings and save your NovelAI token');
     return;
   }
-  if (balanceInFlight) return;
-  balanceInFlight = true;
   $('balance').classList.add('loading');
   try {
     const r = await fetch('/api/balance', { headers: authHeaders() });
@@ -208,11 +229,14 @@ async function refreshBalance() {
     if (lastAnlas !== null && j.anlas !== lastAnlas) showBalanceDelta(j.anlas - lastAnlas);
     lastAnlas = j.anlas;
     isOpus = Boolean(j.opus);
+    freeLimits = j.freeLimits || [];
+    opusUsage = j.usage || null;
     updateCost();
     if (lastBalanceError && $('status').textContent.startsWith("Couldn't load Anlas")) setStatus('');
     lastBalanceError = '';
     renderBalance(j.anlas.toLocaleString(), 'ok',
       `Tier ${j.tier}${j.active ? '' : ' (inactive)'} · updated ${new Date().toLocaleTimeString()}`);
+    return j;
   } catch (e) {
     const msg = e instanceof TypeError ? 'Cannot reach the local server. Is npm start still running?' : e.message;
     renderBalance('?', 'error', msg);
@@ -220,7 +244,6 @@ async function refreshBalance() {
     if (msg !== lastBalanceError) setStatus(`Couldn't load Anlas: ${escapeHtml(msg)}`, true);
     lastBalanceError = msg;
   } finally {
-    balanceInFlight = false;
     $('balance').classList.remove('loading');
   }
 }
@@ -229,6 +252,34 @@ function startBalancePolling() {
   setInterval(() => { if (!document.hidden) refreshBalance(); }, BALANCE_POLL_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBalance(); });
   window.addEventListener('focus', refreshBalance);
+}
+// Compare the balance before and after a generation with the estimate.
+// NovelAI can take a moment to deduct, so check a few times.
+async function reportActualCost(before, estimate, doneText, entry) {
+  if (!before || typeof before.anlas !== 'number') { refreshBalanceAfterGeneration(); return; }
+  let charged = null;
+  for (const wait of [800, 2000, 4000]) {
+    await new Promise((r) => setTimeout(r, wait));
+    const after = await refreshBalance();
+    if (after && typeof after.anlas === 'number') {
+      charged = before.anlas - after.anlas;
+      if (charged !== 0 || estimate.total === 0) break;
+    }
+  }
+  if (charged === null) return;
+  entry.charged = charged;
+  entry.estimated = estimate.total;
+  const est = `${estimate.approximate ? '~' : ''}${estimate.total.toLocaleString()}`;
+  const text = charged === 0 ? 'Charged: free' : `Charged: ${charged.toLocaleString()} Anlas`;
+  const off = charged !== estimate.total;
+  if ($('status').textContent === doneText) {
+    setStatus(`${doneText} · ${text}${off ? ` <span class="muted">(estimate was ${est})</span>` : ''}`);
+  }
+  if (off) {
+    console.info('[anlas] estimate vs charged', { estimated: estimate.total, charged, estimate, params: entry.params && {
+      model: entry.params.model, width: entry.params.width, height: entry.params.height, steps: entry.params.steps,
+      nSamples: entry.params.nSamples, img2img: Boolean(entry.params.image), strength: entry.params.strength } });
+  }
 }
 function refreshBalanceAfterGeneration() {
   // NovelAI can take a moment to deduct, so check now and again shortly after.
@@ -275,6 +326,8 @@ async function generate(ev) {
     body.noise = Number($('noise').value);
   }
 
+  const estimate = currentEstimate();
+  const before = await refreshBalance(); // fresh balance, to measure the real cost afterwards
   const btn = $('generateBtn');
   const label = btn.textContent;
   btn.disabled = true;
@@ -290,13 +343,14 @@ async function generate(ev) {
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     const secs = ((performance.now() - started) / 1000).toFixed(1);
-    setStatus(`Done in ${secs}s${j.saved?.length ? ` · saved to outputs/` : ''}`);
+    const doneText = `Done in ${secs}s${j.saved?.length ? ` · saved to outputs/` : ''}`;
+    setStatus(doneText);
     const entry = { images: j.images, seed: j.seed, model: j.model, action: j.action, params: body };
     history.unshift(entry);
     if (history.length > 60) history.pop();
     showEntry(entry);
     renderHistory();
-    refreshBalanceAfterGeneration();
+    reportActualCost(before, estimate, doneText, entry);
     if (narrow()) $('status').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
     setStatus(escapeHtml(e.message), true);

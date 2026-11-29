@@ -35,6 +35,8 @@
    * @param {boolean} [o.img2img]  true when a base image is set
    * @param {number} [o.strength]  img2img strength (0.01–0.99)
    * @param {boolean} [o.opus]     active Opus subscription
+   * @param {Array}   [o.freeLimits] NovelAI's free brackets [{resolution, maxPrompts}] (from the balance check)
+   * @param {object}  [o.usage]      Opus allowance {percent, isNegative} (from the balance check)
    */
   function estimateAnlas(o = {}) {
     const model = String(o.model || 'nai-diffusion-5-full');
@@ -49,9 +51,23 @@
     const base = Math.ceil(AREA_COEFFICIENT * area + STEP_AREA_COEFFICIENT * area * steps * stepFactor);
     const perImage = Math.max(Math.ceil(base * strength), MIN_PER_IMAGE);
 
-    // Opus: one image per request is free if it's at most 1024x1024 and at most 28 steps.
-    const opusFree = Boolean(o.opus) && area <= OPUS_FREE_MAX_PIXELS && steps <= OPUS_FREE_MAX_STEPS;
-    const billable = opusFree ? nSamples - 1 : nSamples;
+    // Opus free images: no base image, at most 28 steps, and a small enough size.
+    // NovelAI reports the size brackets; without them assume 1 free image up to 1024x1024.
+    let freePerRequest = 0;
+    if (Boolean(o.opus) && !o.img2img && steps <= OPUS_FREE_MAX_STEPS) {
+      const limits = Array.isArray(o.freeLimits) && o.freeLimits.length
+        ? o.freeLimits
+        : [{ resolution: OPUS_FREE_MAX_PIXELS, maxPrompts: 1 }];
+      const bracket = limits.filter((l) => area <= l.resolution).sort((a, b) => a.resolution - b.resolution)[0];
+      freePerRequest = bracket ? Math.max(0, bracket.maxPrompts) : 0;
+    }
+    // V5 (and newer) free images come out of a refilling allowance; when it's used up they cost Anlas.
+    const limited = /^nai-diffusion-(5|[6-9])/.test(model);
+    const allowanceUsedUp = limited && Boolean(o.usage && (o.usage.isNegative || o.usage.percent <= 0));
+    if (allowanceUsedUp) freePerRequest = 0;
+    const free = Math.min(freePerRequest, nSamples);
+    const opusFree = free > 0;
+    const billable = nSamples - free;
 
     return {
       total: perImage * billable,
@@ -59,6 +75,9 @@
       nSamples,
       billable,
       opusFree,
+      free,
+      allowanceUsedUp,
+      usesAllowance: opusFree && limited,
       width,
       height,
       steps,

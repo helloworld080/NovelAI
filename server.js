@@ -255,7 +255,19 @@ async function handleBalance(req, res) {
   }
   const perks = j.perks || {};
   const opus = Boolean(j.active) && (j.tier === 3 || Boolean(perks.unlimitedImageGeneration));
-  sendJson(res, 200, { tier: j.tier, active: j.active, opus, anlas });
+  // Free-image brackets from NovelAI itself, e.g. [{resolution: 1048576, maxPrompts: 1}, ...]
+  const freeLimits = (Array.isArray(perks.unlimitedImageGenerationLimits) ? perks.unlimitedImageGenerationLimits : [])
+    .map((l) => ({ resolution: Number(l.resolution), maxPrompts: Number(l.maxPrompts) }))
+    .filter((l) => Number.isFinite(l.resolution) && Number.isFinite(l.maxPrompts));
+  // Opus allowance for free V5 images; refills over time. Over it, V5 images cost Anlas.
+  const u = j.usage && typeof j.usage === 'object' ? j.usage : null;
+  const usage = u && {
+    percent: Number(u.percent) || 0,
+    purchasedPercent: Number(u.purchasedPercent) || 0,
+    isNegative: Boolean(u.isNegative),
+    timeUntilNextPercent: Number(u.timeUntilNextPercent) || 0,
+  };
+  sendJson(res, 200, { tier: j.tier, active: j.active, opus, anlas, freeLimits, usage });
 }
 
 // Anlas = fixed (subscription) + purchased. Returns null if neither field is present.

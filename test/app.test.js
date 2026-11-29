@@ -141,7 +141,7 @@ test('server proxies the Anlas balance', async (t) => {
 
   let r = await get();
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { tier: 3, active: true, opus: true, anlas: 12500 });
+  assert.deepEqual(await r.json(), { tier: 3, active: true, opus: true, anlas: 12500, freeLimits: [], usage: null });
   assert.equal(auth, 'Bearer pst-bal');
 
   reply = { tier: 3, active: true };
@@ -328,4 +328,27 @@ test('PC can share its token; access code is created and kept', async (t) => {
   await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"code":"x"}' });
   const code = fs.readFileSync(path.join(dataDir, '.phone-code'), 'utf8').trim();
   assert.match(code, /^[A-HJ-NP-Z2-9]{8}$/);
+});
+
+test('estimateAnlas follows NovelAI free-image rules for Opus', () => {
+  const { estimateAnlas } = require('../public/anlas');
+  const v5 = { model: 'nai-diffusion-5-full', width: 832, height: 1216, steps: 28, nSamples: 1, opus: true };
+  const limits = [{ resolution: 4194304, maxPrompts: 0 }, { resolution: 1048576, maxPrompts: 1 }];
+
+  assert.equal(estimateAnlas({ ...v5, freeLimits: limits }).total, 0);
+  assert.equal(estimateAnlas({ ...v5, freeLimits: limits, usage: { percent: 29, isNegative: false } }).usesAllowance, true);
+  // V5 allowance used up: pay full price
+  let e = estimateAnlas({ ...v5, freeLimits: limits, usage: { percent: 0, isNegative: true } });
+  assert.equal(e.total, 20);
+  assert.equal(e.allowanceUsedUp, true);
+  // V4.5 isn't limited by the allowance
+  assert.equal(estimateAnlas({ ...v5, model: 'nai-diffusion-4-5-full', freeLimits: limits, usage: { percent: 0, isNegative: true } }).total, 0);
+  // img2img is never free
+  e = estimateAnlas({ ...v5, img2img: true, strength: 0.7 });
+  assert.equal(e.opusFree, false);
+  assert.ok(e.total > 0);
+  // larger than the free bracket: pay
+  assert.equal(estimateAnlas({ ...v5, width: 1216, height: 1216, freeLimits: limits }).opusFree, false);
+  // brackets come from NovelAI: honour a bigger allowance if reported
+  assert.equal(estimateAnlas({ ...v5, nSamples: 2, freeLimits: [{ resolution: 1048576, maxPrompts: 2 }] }).total, 0);
 });

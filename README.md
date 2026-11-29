@@ -45,7 +45,7 @@ The PC has to be on with the app running.
 - **Image settings:** size presets or custom size (multiples of 64), steps, prompt guidance, guidance rescale, sampler, noise schedule, seed, 1–4 images, Variety+
 - **Image to image:** drag-and-drop or file picker, strength and noise; "Use as base" on any result
 - **Results:** history strip; download, reuse seed and reload settings for any past result
-- Anlas balance shown in the header, plus a live cost estimate above the Generate button (accounts for size, steps, number of images, img2img strength and Opus free generations; warns if you don't have enough)
+- Anlas balance shown in the header, plus a live cost estimate above the Generate button (accounts for size, steps, number of images, img2img strength, Opus free generations and the Opus V5 usage allowance; warns if you don't have enough). After each generation it shows what was actually charged next to the estimate
 - Every image is also saved to `outputs/` (turn off with `SAVE_OUTPUTS=0`)
 - Form state is remembered between visits; Ctrl/⌘+Enter generates
 
