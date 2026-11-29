@@ -5,9 +5,12 @@
   "private": true,
   "license": "MIT",
   "main": "server.js",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node server.js",
+    "phone": "node server.js --lan",
     "test": "node --test test/*.test.js"
   }
 }

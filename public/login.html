@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#6d5bd0" />
+  <title>Sign in · NAI Diffusion Studio</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="login-page">
+  <main class="panel login">
+    <img src="icon.svg" alt="" width="56" height="56" />
+    <h1>NAI Diffusion Studio</h1>
+    <p class="muted">Enter the access code shown in the window where the app is running on your PC.</p>
+    <form id="loginForm" autocomplete="off">
+      <input id="code" name="code" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false"
+             placeholder="XXXX-XXXX" maxlength="20" required autofocus aria-label="Access code" />
+      <button class="primary" type="submit">Sign in</button>
+      <p id="msg" class="status error" role="alert"></p>
+    </form>
+  </main>
+  <script>
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('msg');
+      msg.textContent = '';
+      try {
+        const r = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: document.getElementById('code').value }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Sign-in failed');
+        location.replace('/');
+      } catch (err) {
+        msg.textContent = err instanceof TypeError ? "Can't reach your PC. Is the app still running?" : err.message;
+      }
+    });
+  </script>
+</body>
+</html>

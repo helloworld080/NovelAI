@@ -13,6 +13,18 @@ const SLIDERS = ['steps', 'scale', 'cfgRescale', 'strength', 'noise'];
 
 let baseImage = null; // data URL for img2img
 let hasServerToken = false;
+let config = {};
+
+// If this device's sign-in expires (e.g. the access code was changed), go back to the sign-in page.
+const rawFetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const r = await rawFetch(...args);
+  if (r.status === 401 && (r.headers.get('content-type') || '').includes('json')) {
+    const j = await r.clone().json().catch(() => ({}));
+    if (j.login) location.replace('/login.html');
+  }
+  return r;
+};
 const history = [];
 
 // ---------- form state ----------
@@ -224,6 +236,8 @@ function refreshBalanceAfterGeneration() {
   setTimeout(refreshBalance, 3000);
 }
 
+const narrow = () => window.matchMedia('(max-width: 860px)').matches;
+
 function setStatus(html, isError = false) {
   $('status').innerHTML = html;
   $('status').classList.toggle('error', isError);
@@ -262,7 +276,9 @@ async function generate(ev) {
   }
 
   const btn = $('generateBtn');
+  const label = btn.textContent;
   btn.disabled = true;
+  btn.textContent = 'Generating…';
   const started = performance.now();
   setStatus('<span class="spinner"></span>Generating…');
   try {
@@ -281,10 +297,13 @@ async function generate(ev) {
     showEntry(entry);
     renderHistory();
     refreshBalanceAfterGeneration();
+    if (narrow()) $('status').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
     setStatus(escapeHtml(e.message), true);
+    if (narrow()) $('status').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } finally {
     btn.disabled = false;
+    btn.textContent = label;
   }
 }
 
@@ -356,12 +375,41 @@ function openLightbox(src) {
   document.body.appendChild(lb);
 }
 
+// Share (or stop sharing) the token with other devices. Only the PC itself can do this.
+async function saveShareSetting(token) {
+  const share = $('shareToken').checked;
+  if (share && !token && !config.sharedToken) { setStatus('Paste your token in Settings to share it with your phone.', true); return; }
+  if (share === Boolean(config.sharedToken) && (!share || !token)) return;
+  try {
+    const r = await fetch('/api/server-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: share ? token : '' }),
+    });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+    await loadConfig();
+    setStatus(share ? 'Your phone can now use this token.' : 'Stopped sharing the token with other devices.');
+  } catch (e) {
+    setStatus(`Couldn't save the sharing setting: ${escapeHtml(e.message)}`, true);
+  }
+}
+
 // ---------- wiring ----------
+async function loadConfig() {
+  try { config = await (await fetch('/api/config')).json(); } catch { config = {}; }
+  hasServerToken = Boolean(config.hasServerToken);
+  const hint = $('tokenHint');
+  if (config.isLocal && config.envToken) hint.textContent = 'The server already has NAI_TOKEN set. A token entered here overrides it for this browser.';
+  else if (!config.isLocal && hasServerToken) hint.textContent = "Your PC is sharing its NovelAI token, so you don't need to enter one here. A token entered here is used instead on this device.";
+  $('shareTokenRow').classList.toggle('hidden', !config.isLocal || Boolean(config.envToken));
+  $('shareToken').checked = Boolean(config.sharedToken);
+}
+
 async function init() {
   loadState();
   syncUi();
-  try { hasServerToken = (await (await fetch('/api/config')).json()).hasServerToken; } catch {}
-  if (hasServerToken) $('tokenHint').textContent = 'The server already has NAI_TOKEN set. A token entered here overrides it for this browser.';
+  await loadConfig();
+  if (config.signedIn === false) { location.replace('/login.html'); return; }
   $('token').value = store.get('nai.token', '');
   startBalancePolling();
 
@@ -400,9 +448,11 @@ async function init() {
   $('closeSettings').addEventListener('click', () => $('settings').close('cancel'));
   $('settings').addEventListener('close', () => {
     if ($('settings').returnValue === 'save') {
-      store.set('nai.token', $('token').value.trim());
+      const token = $('token').value.trim();
+      store.set('nai.token', token);
       lastBalanceError = '';
-      refreshBalance();
+      if (config.isLocal && !config.envToken) saveShareSetting(token).then(refreshBalance);
+      else refreshBalance();
     }
   });
 }

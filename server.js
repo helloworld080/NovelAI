@@ -6,15 +6,24 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
 const { unzip } = require('./lib/zip');
 const { buildPayload } = require('./lib/payload');
 
-const HOST = process.env.HOST || '127.0.0.1';
+// --lan (npm run phone): listen on the home network so a phone can connect, protected by an access code.
+const LAN = process.argv.includes('--lan') || process.env.LAN === '1';
+const HOST = process.env.HOST || (LAN ? '0.0.0.0' : '127.0.0.1');
 const PORT = Number(process.env.PORT || 3000);
 const IMAGE_API = process.env.NAI_IMAGE_API || 'https://image.novelai.net';
 // NovelAI retired /user/* on api.novelai.net (400 "update to the image URL"); it is served from the image host now.
 const ACCOUNT_API = process.env.NAI_ACCOUNT_API || process.env.NAI_MAIN_API || IMAGE_API;
 const ENV_TOKEN = (process.env.NAI_TOKEN || '').trim();
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __dirname;
+const SHARED_TOKEN_FILE = path.join(DATA_DIR, '.nai-token');
+const ACCESS_CODE_FILE = path.join(DATA_DIR, '.phone-code');
+const TRUST_LOCALHOST = process.env.TRUST_LOCALHOST !== '0'; // tests set 0 to act like a phone
+const EXTRA_HOSTS = (process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const OUTPUT_DIR = process.env.OUTPUT_DIR ? path.resolve(process.env.OUTPUT_DIR) : path.join(__dirname, 'outputs');
 const MAX_BODY = 25 * 1024 * 1024;
@@ -27,6 +36,7 @@ const MIME = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
 };
 
 function sendJson(res, status, obj) {
@@ -51,9 +61,96 @@ function readBody(req) {
   });
 }
 
+// ---------- token shared from the PC (so the phone doesn't need its own copy) ----------
+let sharedToken = '';
+try { sharedToken = fs.readFileSync(SHARED_TOKEN_FILE, 'utf8').trim(); } catch {}
+const serverToken = () => ENV_TOKEN || sharedToken;
+
+function saveSharedToken(t) {
+  sharedToken = String(t || '').trim();
+  if (sharedToken) fs.writeFileSync(SHARED_TOKEN_FILE, sharedToken + '\n', { mode: 0o600 });
+  else fs.rmSync(SHARED_TOKEN_FILE, { force: true });
+}
+
+// ---------- access control for other devices ----------
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
+const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+let accessCode = normCode(process.env.ACCESS_CODE);
+function getAccessCode() {
+  if (accessCode) return accessCode;
+  try { accessCode = normCode(fs.readFileSync(ACCESS_CODE_FILE, 'utf8')); } catch {}
+  if (accessCode.length < 6) {
+    accessCode = Array.from(crypto.randomBytes(8), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+    fs.writeFileSync(ACCESS_CODE_FILE, accessCode + '\n', { mode: 0o600 });
+  }
+  return accessCode;
+}
+const prettyCode = (c) => c.replace(/(.{4})(?=.)/g, '$1-');
+const authCookieValue = () => crypto.createHmac('sha256', getAccessCode()).update('nai-studio-auth-v1').digest('hex');
+
+function isLocal(req) {
+  if (!TRUST_LOCALHOST) return false;
+  const a = req.socket.remoteAddress || '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+function cookies(req) {
+  const out = {};
+  String(req.headers.cookie || '').split(';').forEach((p) => {
+    const i = p.indexOf('=');
+    if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim());
+  });
+  return out;
+}
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+function isAuthed(req) {
+  return isLocal(req) || safeEqual(cookies(req).nai_auth || '', authCookieValue());
+}
+// Block DNS-rebinding: only answer to IP addresses, localhost, this PC's name, or ALLOWED_HOSTS.
+function hostAllowed(req) {
+  let host = String(req.headers.host || '').toLowerCase();
+  host = host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.replace(/:\d+$/, '');
+  if (!host || host === 'localhost' || /^[\d.]+$/.test(host) || host.includes(':')) return true;
+  const me = os.hostname().toLowerCase();
+  return host === me || host.startsWith(me + '.') || EXTRA_HOSTS.includes(host);
+}
+
+const loginFails = new Map(); // ip -> { n, until }
+async function handleLogin(req, res) {
+  const ip = req.socket.remoteAddress || '?';
+  const f = loginFails.get(ip);
+  if (f && f.n >= 8 && Date.now() < f.until) {
+    const mins = Math.ceil((f.until - Date.now()) / 60000);
+    return sendJson(res, 429, { error: `Too many wrong codes. Try again in ${mins} min.` });
+  }
+  let body = {};
+  try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+  if (!safeEqual(normCode(body.code), getAccessCode())) {
+    const n = f && Date.now() < f.until ? f.n + 1 : 1;
+    loginFails.set(ip, { n, until: Date.now() + 15 * 60000 });
+    console.log(`[access] wrong code from ${ip}`);
+    return sendJson(res, 401, { error: "That code isn't right. It's shown in the window where the app is running." });
+  }
+  loginFails.delete(ip);
+  console.log(`[access] device signed in from ${ip}`);
+  res.setHeader('Set-Cookie', `nai_auth=${authCookieValue()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`);
+  sendJson(res, 200, { ok: true });
+}
+
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+  }
+  // home-network addresses first
+  return out.sort((a, b) => Number(!/^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))/.test(a)) - Number(!/^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))/.test(b)));
+}
+
 function tokenFor(req) {
   const h = req.headers['x-nai-token'];
-  const t = (Array.isArray(h) ? h[0] : h || '').trim() || ENV_TOKEN;
+  const t = (Array.isArray(h) ? h[0] : h || '').trim() || serverToken();
   if (!t) throw Object.assign(new Error('No NovelAI token. Set NAI_TOKEN or enter one in Settings.'), { status: 401 });
   return t;
 }
@@ -239,14 +336,47 @@ function serveStatic(req, res) {
   });
 }
 
+// Files a signed-out device may load (the sign-in page and what it needs).
+const PUBLIC_PATHS = new Set(['/login.html', '/style.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/favicon.ico']);
+
 const server = http.createServer(async (req, res) => {
   try {
     const { pathname } = new URL(req.url, 'http://localhost');
+    if (!hostAllowed(req)) return sendJson(res, 403, { error: 'Unknown host name. Add it to ALLOWED_HOSTS to allow it.' });
+    // Browsers only send JSON POSTs cross-site after a CORS check this server never passes.
+    if (req.method === 'POST' && !String(req.headers['content-type'] || '').startsWith('application/json'))
+      return sendJson(res, 415, { error: 'Send JSON (Content-Type: application/json)' });
+
+    if (pathname === '/api/login' && req.method === 'POST') return await handleLogin(req, res);
+    if (!isAuthed(req)) {
+      if (req.method === 'GET' && (PUBLIC_PATHS.has(pathname) || pathname === '/api/config')) {
+        if (pathname === '/api/config') return sendJson(res, 200, { signedIn: false });
+        return serveStatic(req, res);
+      }
+      if (pathname.startsWith('/api/')) return sendJson(res, 401, { error: 'Sign in with the access code first', login: true });
+      res.writeHead(302, { Location: '/login.html', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+
     if (pathname === '/api/generate' && req.method === 'POST') return await handleGenerate(req, res);
     if (pathname === '/api/balance' && req.method === 'GET') return await handleBalance(req, res);
     if (pathname === '/api/suggest-tags' && req.method === 'GET') return await handleSuggest(req, res);
     if (pathname === '/api/config' && req.method === 'GET')
-      return sendJson(res, 200, { hasServerToken: Boolean(ENV_TOKEN) });
+      return sendJson(res, 200, {
+        signedIn: true,
+        hasServerToken: Boolean(serverToken()),
+        envToken: Boolean(ENV_TOKEN),
+        sharedToken: Boolean(sharedToken),
+        isLocal: isLocal(req),
+        lan: LAN,
+      });
+    if (pathname === '/api/server-token' && req.method === 'POST') {
+      if (!isLocal(req)) return sendJson(res, 403, { error: 'Only the computer running the app can change this' });
+      let body = {};
+      try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch {}
+      saveSharedToken(body.token);
+      return sendJson(res, 200, { hasServerToken: Boolean(serverToken()), sharedToken: Boolean(sharedToken) });
+    }
     if (req.method === 'GET') return serveStatic(req, res);
     sendJson(res, 405, { error: 'Method not allowed' });
   } catch (e) {
@@ -256,10 +386,29 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. Is the app already running in another window? Close it first, or set PORT to another number.`);
+    else console.error(e.message);
+    process.exit(1);
+  });
   server.listen(PORT, HOST, () => {
-    console.log(`NAI Diffusion UI running at http://${HOST}:${PORT}`);
-    console.log(ENV_TOKEN ? 'Using NAI_TOKEN from environment.' : 'No NAI_TOKEN set; enter your token in the UI settings.');
+    const local = `http://127.0.0.1:${PORT}`;
+    console.log(`NAI Diffusion Studio running at ${local}`);
+    if (ENV_TOKEN) console.log('Using NAI_TOKEN from environment.');
+    else if (sharedToken) console.log('Using the API token saved in Settings ("Let my phone use this token").');
+    else console.log('No server token set; enter your token in Settings.');
+    const lanReachable = !['127.0.0.1', 'localhost', '::1'].includes(HOST);
+    if (lanReachable) {
+      const ips = lanAddresses();
+      console.log('');
+      console.log('  Phone access is ON. On your phone (same Wi-Fi), open:');
+      if (ips.length) ips.forEach((ip) => console.log(`    http://${ip}:${PORT}`));
+      else console.log("    (couldn't find this PC's network address; check it in your Wi-Fi settings)");
+      console.log(`  Access code: ${prettyCode(getAccessCode())}`);
+      console.log('  If Windows asks whether to allow Node.js on networks, allow it on Private networks.');
+      console.log('');
+    }
   });
 }
 
-module.exports = { server, anlasFrom };
+module.exports = { server, anlasFrom, normCode };

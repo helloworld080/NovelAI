@@ -18,6 +18,24 @@ npm start
 If you don't set `NAI_TOKEN`, click **Settings** in the UI and paste your persistent API token
 (NovelAI → Account Settings → *Get Persistent API Token*). It is kept in your browser's localStorage and only sent to the local server.
 
+## Use it on your phone
+
+Your PC runs the app and your phone opens it over your home Wi-Fi. Generation still happens on NovelAI's servers.
+
+1. On the PC, start it in phone mode instead of `npm start`:
+   ```bash
+   npm run phone
+   ```
+   The window prints an address such as `http://192.168.1.23:3000` and an **access code** such as `B6R6-AMGC`.
+   The first time, Windows may ask whether Node.js can use networks: allow **Private networks**.
+2. On the PC, open Settings, paste your token, tick **Let my phone use this token**, and Save. (Or paste the token on the phone instead.)
+3. On the phone (same Wi-Fi), open the address and enter the access code. It stays signed in.
+4. Optional: *Add to Home Screen* (Safari: Share → Add to Home Screen; Chrome: ⋮ → Add to Home screen) to get an app icon.
+
+The code is saved in `.phone-code` and stays the same between restarts; delete that file to get a new code (this signs out every phone).
+Away from home: install [Tailscale](https://tailscale.com) on the PC and phone, then open the PC's Tailscale address the same way.
+The PC has to be on with the app running.
+
 ## Features
 
 - **Models:** NAI Diffusion V5 Full (default), V5 Curated, V4.5 Full/Curated, V4 Full, or any custom model ID
@@ -36,7 +54,9 @@ If you don't set `NAI_TOKEN`, click **Settings** in the UI and paste your persis
 | Variable | Default | Purpose |
 |---|---|---|
 | `NAI_TOKEN` | – | NovelAI persistent API token (optional if entered in the UI) |
-| `PORT` / `HOST` | `3000` / `127.0.0.1` | Where the UI listens. Keep it on localhost unless you add auth, since anyone who can reach it can spend your Anlas when `NAI_TOKEN` is set. |
+| `PORT` / `HOST` | `3000` / `127.0.0.1` | Where the UI listens. `npm run phone` uses `0.0.0.0`. Devices other than the PC must enter the access code. |
+| `ACCESS_CODE` | random, saved in `.phone-code` | Code other devices enter to sign in |
+| `ALLOWED_HOSTS` | – | Extra host names to accept (e.g. a Tailscale name). IP addresses, `localhost` and the PC's own name always work. |
 | `OUTPUT_DIR` | `./outputs` | Where generated PNGs are saved |
 | `SAVE_OUTPUTS` | `1` | Set to `0` to disable saving to disk |
 | `NAI_IMAGE_API` | `https://image.novelai.net` | Image API base URL |
@@ -56,7 +76,7 @@ lib/payload.js    Builds the NovelAI generate-image request (txt2img / img2img, 
 lib/zip.js        Minimal zip reader for NovelAI's zipped image responses
 public/anlas.js   Anlas cost estimate (shared by the page and the tests)
 public/suggest.js Tag autocomplete dropdown for the prompt boxes
-public/           Frontend (index.html, app.js, style.css)
+public/           Frontend (index.html, app.js, style.css, login.html, icons, manifest)
 test/             node:test suite (runs against a mock NovelAI server)
 ```
 

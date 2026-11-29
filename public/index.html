@@ -2,8 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#6d5bd0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="NAI Studio" />
   <title>NAI Diffusion Studio</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -151,9 +158,11 @@
         </label>
       </details>
 
-      <p id="cost" class="cost" aria-live="polite"></p>
-      <button id="generateBtn" class="primary" type="submit">Generate</button>
-      <p class="muted hint">Ctrl/⌘ + Enter to generate</p>
+      <div class="gen-bar">
+        <p id="cost" class="cost" aria-live="polite"></p>
+        <button id="generateBtn" class="primary" type="submit">Generate</button>
+        <p class="muted hint">Ctrl/⌘ + Enter to generate</p>
+      </div>
     </form>
 
     <section class="panel viewer">
@@ -178,6 +187,7 @@
         <span>API token</span>
         <input id="token" type="password" placeholder="pst-…" />
       </label>
+      <label class="check hidden" id="shareTokenRow"><input id="shareToken" type="checkbox" /> Let my phone use this token (saved on this PC)</label>
       <label class="check"><input id="suggestToggle" type="checkbox" checked /> Show tag suggestions while typing</label>
       <div class="row end">
         <button type="button" id="closeSettings" class="ghost">Close</button>

@@ -83,7 +83,7 @@ test('server proxies generate-image end to end', async (t) => {
   t.after(() => { server.close(); mock.close(); });
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  const noTok = await fetch(`${base}/api/generate`, { method: 'POST', body: '{}' });
+  const noTok = await fetch(`${base}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   assert.equal(noTok.status, 401);
 
   const r = await fetch(`${base}/api/generate`, {
@@ -228,4 +228,104 @@ test('server proxies tag suggestions with cache and model fallback', async (t) =
 
   const noTok = await fetch(`${base}/api/suggest-tags?prompt=silv`);
   assert.equal(noTok.status, 401);
+});
+
+test('other devices must sign in with the access code', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'naidata-'));
+  const mock = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ tier: 1, active: true, trainingStepsLeft: { fixedTrainingStepsLeft: 50, purchasedTrainingSteps: 0 } }));
+  });
+  await new Promise((r) => mock.listen(0, '127.0.0.1', r));
+  Object.assign(process.env, { NAI_ACCOUNT_API: `http://127.0.0.1:${mock.address().port}`, TRUST_LOCALHOST: '0', ACCESS_CODE: 'abcd-2345', DATA_DIR: dataDir, NAI_TOKEN: 'pst-env' });
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    server.close(); mock.close();
+    for (const k of ['TRUST_LOCALHOST', 'ACCESS_CODE', 'DATA_DIR', 'NAI_TOKEN']) delete process.env[k];
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // signed out: page redirects, API refuses, sign-in page and assets load
+  let r = await fetch(`${base}/`, { redirect: 'manual' });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), '/login.html');
+  r = await fetch(`${base}/api/balance`);
+  assert.equal(r.status, 401);
+  assert.equal((await r.json()).login, true);
+  assert.equal((await fetch(`${base}/login.html`)).status, 200);
+  assert.equal((await fetch(`${base}/icon-192.png`)).status, 200);
+  assert.deepEqual(await (await fetch(`${base}/api/config`)).json(), { signedIn: false });
+  assert.equal((await fetch(`${base}/app.js`, { redirect: 'manual' })).status, 302);
+
+  // wrong code, then right code (case and dashes don't matter)
+  const login = (code) => fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+  r = await login('WRONG-CODE');
+  assert.equal(r.status, 401);
+  r = await login(' abcd2345 ');
+  assert.equal(r.status, 200);
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  assert.match(cookie, /^nai_auth=[0-9a-f]{64}$/);
+
+  r = await fetch(`${base}/api/balance`, { headers: { Cookie: cookie } });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).anlas, 50); // uses the PC's token
+  const cfg = await (await fetch(`${base}/api/config`, { headers: { Cookie: cookie } })).json();
+  assert.equal(cfg.signedIn, true);
+  assert.equal(cfg.isLocal, false);
+  assert.equal(cfg.hasServerToken, true);
+
+  // a signed-in phone still can't change the shared token
+  r = await fetch(`${base}/api/server-token`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: '{"token":"x"}' });
+  assert.equal(r.status, 403);
+
+  // forged cookie, unknown host names, and non-JSON POSTs are refused
+  assert.equal((await fetch(`${base}/api/balance`, { headers: { Cookie: 'nai_auth=' + 'a'.repeat(64) } })).status, 401);
+  const evil = await new Promise((resolve) => {
+    http.get({ host: '127.0.0.1', port: server.address().port, path: '/api/config', headers: { Host: 'evil.example.com' } }, (res) => resolve(res.statusCode));
+  });
+  assert.equal(evil, 403);
+  r = await fetch(`${base}/api/generate`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'text/plain' }, body: '{"prompt":"x"}' });
+  assert.equal(r.status, 415);
+});
+
+test('too many wrong codes are locked out', async (t) => {
+  Object.assign(process.env, { TRUST_LOCALHOST: '0', ACCESS_CODE: 'ZZZZ-9999', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'naidata-')) });
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); for (const k of ['TRUST_LOCALHOST', 'ACCESS_CODE', 'DATA_DIR']) delete process.env[k]; });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const login = (code) => fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+  for (let i = 0; i < 8; i++) assert.equal((await login('nope')).status, 401);
+  const r = await login('ZZZZ-9999'); // even the right code waits now
+  assert.equal(r.status, 429);
+});
+
+test('PC can share its token; access code is created and kept', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'naidata-'));
+  process.env.DATA_DIR = dataDir;
+  delete process.env.ACCESS_CODE;
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); delete process.env.DATA_DIR; });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (token) => fetch(`${base}/api/server-token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+
+  let j = await (await post('pst-shared')).json();
+  assert.equal(j.sharedToken, true);
+  assert.equal(fs.readFileSync(path.join(dataDir, '.nai-token'), 'utf8').trim(), 'pst-shared');
+  const cfg = await (await fetch(`${base}/api/config`)).json();
+  assert.equal(cfg.isLocal, true);
+  assert.equal(cfg.hasServerToken, true);
+  j = await (await post('')).json();
+  assert.equal(j.sharedToken, false);
+  assert.equal(fs.existsSync(path.join(dataDir, '.nai-token')), false);
+
+  // a signed-out "phone" triggers code creation; it's saved and reused
+  await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"code":"x"}' });
+  const code = fs.readFileSync(path.join(dataDir, '.phone-code'), 'utf8').trim();
+  assert.match(code, /^[A-HJ-NP-Z2-9]{8}$/);
 });
