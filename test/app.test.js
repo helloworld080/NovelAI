@@ -511,15 +511,23 @@ test('suggestions add Danbooru tags NovelAI left out, and keep underage tags out
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ tags: [{ tag: 'silver hair', count: 10000, confidence: 0.9 }, { tag: 'loli', count: 50, confidence: 0.1 }] }));
   });
+  let autocompleteWorks = true;
   const dan = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
-    seen.push(Object.fromEntries(u.searchParams));
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    seen.push({ path: u.pathname, ...Object.fromEntries(u.searchParams) });
+    res.writeHead(u.pathname === '/autocomplete.json' && !autocompleteWorks ? 500 : 200, { 'Content-Type': 'application/json' });
+    if (u.pathname === '/autocomplete.json') {
+      return res.end(JSON.stringify([
+        { type: 'tag-alias', antecedent: 'silver_hair', label: 'grey hair', value: 'grey_hair', category: 0, post_count: 500000 },
+        { type: 'tag-word', label: 'silver hair', value: 'silver_hair', category: 0, post_count: 388263 },
+      ]));
+    }
     if (u.searchParams.get('search[category]') === '1') {
       return res.end(JSON.stringify([{ name: 'schpicy', post_count: 412, category: 1, is_deprecated: false }]));
     }
     res.end(JSON.stringify([
       { name: 'silver_hair', post_count: 388263, category: 0, is_deprecated: false }, // duplicate of NovelAI's
+      { name: 'long_silver_hair', post_count: 20000, category: 0, is_deprecated: false }, // match inside the tag
       { name: 'silver_trim', post_count: 9100, category: 0, is_deprecated: false },
       { name: 'silver_(character)', post_count: 120, category: 4, is_deprecated: false },
       { name: 'silver_child', post_count: 5, category: 0, is_deprecated: false }, // filtered
@@ -537,18 +545,26 @@ test('suggestions add Danbooru tags NovelAI left out, and keep underage tags out
   const get = async (q, extra = '') => (await (await fetch(`${base}/api/suggest-tags?model=nai-diffusion-5-full&prompt=${encodeURIComponent(q)}${extra}`, { headers: { 'X-NAI-Token': 'pst-s' } })).json()).tags;
 
   const tags = await get('silv');
-  assert.deepEqual(tags.map((x) => [x.tag, x.source, x.kind || '']), [
-    ['silver hair', 'novelai', ''],
-    ['silver trim', 'danbooru', ''],
-    ['silver (character)', 'danbooru', 'character'],
+  assert.deepEqual(tags.map((x) => [x.tag, x.source, x.kind || '', x.alias || '']), [
+    ['silver hair', 'novelai', '', ''],
+    ['grey hair', 'danbooru', '', 'silver hair'], // Danbooru's own suggestions first: its name for what was typed
+    ['long silver hair', 'danbooru', '', ''], // then any tag containing the text, most-used first
+    ['silver trim', 'danbooru', '', ''],
+    ['silver (character)', 'danbooru', 'character', ''],
   ]);
-  assert.equal(seen[0]['search[name_matches]'], 'silv*');
-  assert.equal(seen[0]['search[order]'], 'count');
+  const ac = seen.find((x) => x.path === '/autocomplete.json');
+  assert.equal(ac['search[query]'], 'silv');
+  const tj = seen.find((x) => x.path === '/tags.json');
+  assert.equal(tj['search[name_matches]'], '*silv*');
+  assert.equal(tj['search[order]'], 'count');
+
+  autocompleteWorks = false; // one Danbooru search failing still leaves the other
+  const partial = await get('silver t');
+  assert.ok(partial.some((x) => x.tag === 'silver trim'));
 
   const artists = await get('artist:schp');
   assert.deepEqual([artists[0].tag, artists[0].kind], ['artist:schpicy', 'artist']); // artists first for artist: lookups
-  assert.equal(seen[seen.length - 1]['search[category]'], '1');
-  assert.equal(seen[seen.length - 1]['search[name_matches]'], 'schp*');
+  assert.equal(seen.filter((x) => x.path === '/tags.json').pop()['search[category]'], '1');
 
   const before = seen.length;
   const off = await get('silver tr', '&danbooru=0'); // switched off in Settings

@@ -5,7 +5,7 @@
 
   const MIN_CHARS = 2;
   const DEBOUNCE_MS = 140;
-  const MAX_SHOWN = 15;
+  const MAX_SHOWN = 20;
 
   let opts = { enabled: () => true, headers: () => ({}), model: () => '', danbooru: () => true };
   let box; // dropdown element
@@ -102,6 +102,12 @@
       const name = document.createElement('span');
       name.className = 'sg-tag';
       name.textContent = t.tag;
+      if (t.alias) { // Danbooru's name for what was typed
+        const al = document.createElement('span');
+        al.className = 'sg-alias';
+        al.textContent = ` ← ${t.alias}`;
+        name.appendChild(al);
+      }
       const count = document.createElement('span');
       count.className = 'sg-count';
       count.textContent = fmtCount(t);

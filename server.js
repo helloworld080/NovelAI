@@ -311,36 +311,59 @@ let danbooruWarned = false;
 const BLOCKED_TAG = /\b(lolis?|lolicon|shotas?|shotacon|toddlers?|toddlercon|child|children|kids?|bab(y|ies)|infants?|preteens?|underage|aged down|younger|kindergartener|kindergarten|elementary school(er)?|grade schooler|cub)\b/i;
 const allowedTag = (name) => !BLOCKED_TAG.test(String(name).replace(/_/g, ' '));
 
-async function fetchDanbooru(query) {
-  // "artist:sch" searches artists; everything else searches all tags. Danbooru uses underscores.
-  const artistOnly = /^artist:/i.test(query);
-  const q = query.replace(/^artist:\s*/i, '').trim().toLowerCase().replace(/\s+/g, '_').replace(/\*/g, '');
-  if (q.length < 2) return [];
-  const params = new URLSearchParams({
-    'search[name_matches]': `${q}*`,
-    'search[order]': 'count',
-    'search[hide_empty]': 'yes',
-    'search[is_deprecated]': 'no',
-    limit: '20',
-  });
-  if (artistOnly) params.set('search[category]', '1');
-  const r = await fetch(`${DANBOORU_API}/tags.json?${params}`, {
+// Danbooru tag -> suggestion. Artists use NovelAI's "artist:name" prompt format.
+function danbooruTag(name, postCount, category, alias) {
+  const pretty = String(name).replace(/_/g, ' ');
+  return {
+    tag: Number(category) === 1 ? `artist:${pretty}` : pretty,
+    count: Number(postCount) || 0,
+    source: 'danbooru',
+    kind: DANBOORU_KINDS[Number(category)] || '',
+    ...(alias ? { alias: String(alias).replace(/_/g, ' ') } : {}),
+  };
+}
+
+async function danbooruJson(pathAndQuery) {
+  const r = await fetch(`${DANBOORU_API}${pathAndQuery}`, {
     headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
     signal: AbortSignal.timeout(3000),
   });
   if (!r.ok) throw new Error(`Danbooru returned ${r.status}`);
-  const list = await r.json();
-  return (Array.isArray(list) ? list : [])
+  const j = await r.json();
+  return Array.isArray(j) ? j : [];
+}
+
+async function fetchDanbooru(query) {
+  // "artist:sch" looks up artists only. Danbooru uses underscores instead of spaces.
+  const artistOnly = /^artist:/i.test(query);
+  const q = query.replace(/^artist:\s*/i, '').trim().toLowerCase().replace(/\s+/g, '_').replace(/[*]/g, '');
+  if (q.length < 2) return [];
+
+  // 1) What Danbooru's own search box suggests (matches whole words inside tags, alternate names, typos).
+  const auto = danbooruJson(`/autocomplete.json?${new URLSearchParams({
+    'search[query]': q, 'search[type]': 'tag_query', limit: '20',
+  })}`).then((list) => list
+    .filter((t) => t && (t.value || t.name) && !String(t.value || t.name).includes(' ')) // skip non-tag entries
+    .map((t) => danbooruTag(t.value || t.name, t.post_count, t.category, t.antecedent)));
+
+  // 2) Any tag containing the text anywhere, most-used first.
+  const params = new URLSearchParams({
+    'search[name_matches]': `*${q}*`,
+    'search[order]': 'count',
+    'search[hide_empty]': 'yes',
+    limit: '20',
+  });
+  if (artistOnly) params.set('search[category]', '1');
+  const contains = danbooruJson(`/tags.json?${params}`).then((list) => list
     .filter((t) => t && typeof t.name === 'string' && !t.is_deprecated)
-    .map((t) => {
-      const name = t.name.replace(/_/g, ' ');
-      return {
-        tag: t.category === 1 ? `artist:${name}` : name, // NovelAI's prompt format for artists
-        count: Number(t.post_count) || 0,
-        source: 'danbooru',
-        kind: DANBOORU_KINDS[t.category] || '',
-      };
-    });
+    .map((t) => danbooruTag(t.name, t.post_count, t.category)));
+
+  const [a, c] = await Promise.allSettled([auto, contains]);
+  if (a.status === 'rejected' && c.status === 'rejected') throw a.reason;
+  // Danbooru's own suggestions in its own order, then the other matches (already most-used first).
+  let out = [...(a.status === 'fulfilled' ? a.value : []), ...(c.status === 'fulfilled' ? c.value : [])];
+  if (artistOnly) out = out.filter((t) => t.kind === 'artist');
+  return out;
 }
 
 async function fetchNovelAISuggestions(token, model, query) {
@@ -363,7 +386,7 @@ async function fetchNovelAISuggestions(token, model, query) {
     .map((t) => ({ tag: t.tag, count: Number(t.count) || 0, confidence: Number(t.confidence) || 0, source: 'novelai' }));
 }
 
-const MAX_SUGGESTIONS = 15;
+const MAX_SUGGESTIONS = 20;
 const norm = (t) => t.toLowerCase().replace(/_/g, ' ').replace(/^artist:\s*/, 'artist:').trim();
 
 async function handleSuggest(req, res) {
