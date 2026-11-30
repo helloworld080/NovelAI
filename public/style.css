@@ -213,3 +213,11 @@ textarea.autogrow { overflow-y: hidden; }
   .char .c-uc { min-height: 4em; }
   textarea { line-height: 1.4; }
 }
+
+.danbooru-import { border: 1px dashed var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+.danbooru-import > summary { cursor: pointer; color: var(--muted); text-align: center; list-style: none; }
+.danbooru-import > summary::-webkit-details-marker { display: none; }
+.danbooru-import[open] > summary { margin-bottom: 8px; color: var(--text); }
+.danbooru-import .row { display: flex; gap: 6px; }
+.danbooru-import input { flex: 1; min-width: 0; }
+.danbooru-import p { margin: 6px 0 0; }

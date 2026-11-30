@@ -36,6 +36,14 @@
         Import settings from a NovelAI image
         <input id="importFile" type="file" accept="image/png" hidden />
       </label>
+      <details id="danbooruImport" class="danbooru-import">
+        <summary>Import tags from a Danbooru post</summary>
+        <div class="row">
+          <input id="danbooruUrl" type="text" inputmode="url" placeholder="https://danbooru.donmai.us/posts/1234567" autocomplete="off" />
+          <button type="button" id="danbooruGo" class="small">Get tags</button>
+        </div>
+        <p class="muted small">Replaces your prompt with the post's tags, sorted into sections. Watermark and commentary tags are left out.</p>
+      </details>
       <label class="field">
         <span>Model</span>
         <select id="model">
@@ -270,6 +278,7 @@
   <script src="quality.js"></script>
   <script src="anlas.js"></script>
   <script src="importmeta.js"></script>
+  <script src="danbooru.js"></script>
   <script src="suggest.js"></script>
   <script src="app.js"></script>
 </body>

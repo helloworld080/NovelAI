@@ -26,7 +26,7 @@ const SHARED_TOKEN_FILE = path.join(DATA_DIR, '.nai-token');
 const ACCESS_CODE_FILE = path.join(DATA_DIR, '.phone-code');
 const TRUST_LOCALHOST = process.env.TRUST_LOCALHOST !== '0'; // tests set 0 to act like a phone
 // Server-side code is loaded once at startup; if these files change afterwards, a restart is needed.
-const CODE_FILES = [__filename, path.join(__dirname, 'lib', 'payload.js'), path.join(__dirname, 'lib', 'zip.js'), path.join(__dirname, 'public', 'quality.js')];
+const CODE_FILES = [__filename, path.join(__dirname, 'lib', 'payload.js'), path.join(__dirname, 'lib', 'zip.js'), path.join(__dirname, 'public', 'quality.js'), path.join(__dirname, 'public', 'danbooru.js')];
 const codeStamp = () => CODE_FILES.map((f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } }).join('|');
 const STARTED_STAMP = codeStamp();
 const needsRestart = () => codeStamp() !== STARTED_STAMP;
@@ -366,6 +366,41 @@ async function fetchDanbooru(query) {
   return out;
 }
 
+// ---- Danbooru post -> tags (for "Import tags from a Danbooru post") ----
+const { postIdFrom } = require('./public/danbooru');
+const splitTags = (s) => String(s || '').split(' ').filter(Boolean);
+
+async function handleDanbooruPost(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const id = postIdFrom(url.searchParams.get('post'));
+  if (!id) return sendJson(res, 400, { error: 'Paste a Danbooru post link (like https://danbooru.donmai.us/posts/1234567) or its number' });
+  let p;
+  try {
+    const r = await fetch(`${DANBOORU_API}/posts/${id}.json`, {
+      headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (r.status === 404) return sendJson(res, 404, { error: `Danbooru has no post ${id}` });
+    if (!r.ok) return sendJson(res, 502, { error: `Danbooru returned ${r.status}` });
+    p = await r.json();
+  } catch (e) {
+    return sendJson(res, 502, { error: `Could not reach Danbooru (${e.cause?.message || e.message})` });
+  }
+  const post = {
+    id: p.id,
+    rating: p.rating,
+    general: splitTags(p.tag_string_general),
+    character: splitTags(p.tag_string_character),
+    copyright: splitTags(p.tag_string_copyright),
+    artist: splitTags(p.tag_string_artist),
+    meta: splitTags(p.tag_string_meta),
+  };
+  const all = [...post.general, ...post.character, ...post.copyright, ...post.artist, ...post.meta];
+  if (!all.length) return sendJson(res, 422, { error: "Danbooru didn't share this post's tags" });
+  if (!all.every(allowedTag)) return sendJson(res, 422, { error: "This post can't be imported." });
+  sendJson(res, 200, post);
+}
+
 async function fetchNovelAISuggestions(token, model, query) {
   let r = await fetchSuggestions(token, model, query);
   // Older/newer model ids may not have a tag index; fall back to V4.5's (same tag vocabulary).
@@ -495,6 +530,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/generate' && req.method === 'POST') return await handleGenerate(req, res);
     if (pathname === '/api/balance' && req.method === 'GET') return await handleBalance(req, res);
     if (pathname === '/api/suggest-tags' && req.method === 'GET') return await handleSuggest(req, res);
+    if (pathname === '/api/danbooru-post' && req.method === 'GET') return await handleDanbooruPost(req, res);
     if (pathname === '/api/config' && req.method === 'GET')
       return sendJson(res, 200, {
         signedIn: true,

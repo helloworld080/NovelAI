@@ -607,3 +607,59 @@ test('Variety+ uses the right value per model generation', () => {
   assert.equal(v('nai-diffusion-3', true), 19);
   assert.equal(v('nai-diffusion-5-full', false), null);
 });
+
+test('Danbooru post tags are sorted into prompt sections', () => {
+  const { formatPost, postIdFrom } = require('../public/danbooru');
+  const r = formatPost({
+    rating: 'e', artist: ['m7194'], copyright: ['overwatch', 'overwatch_2'], character: ['kiriko_(overwatch)'],
+    meta: ['blender_(medium)', 'commentary', 'english_commentary', 'highres', 'absurdres'],
+    general: ('1girl 3d against_wall anus artist_name ass ass_support black_gloves bow breasts breasts_out brown_eyes '
+      + 'clitoral_hood dappled_sunlight female_pubic_hair green_hair half-closed_eyes high_ponytail kimono looking_back '
+      + 'outdoors plant solo sunlight toenail_polish twitter_username wooden_wall').split(' '),
+  });
+  const s = r.sections;
+  assert.deepEqual(s.who, ['1girl', 'solo', 'kiriko (overwatch)', 'overwatch', 'overwatch 2']);
+  assert.deepEqual(s.look, ['brown eyes', 'green hair', 'high ponytail', 'toenail polish']);
+  assert.deepEqual(s.clothes, ['black gloves', 'bow', 'kimono']);
+  assert.deepEqual(s.body, ['anus', 'ass', 'ass support', 'breasts', 'breasts out', 'clitoral hood', 'female pubic hair']);
+  assert.deepEqual(s.pose, ['against wall', 'half-closed eyes', 'looking back']);
+  assert.deepEqual(s.setting, ['outdoors', 'plant', 'wooden wall']);
+  assert.deepEqual(s.light, ['dappled sunlight', 'sunlight']);
+  assert.deepEqual(s.style, ['3d', 'blender (medium)']);
+  assert.deepEqual(r.dropped, ['artist name', 'twitter username', 'commentary', 'english commentary', 'highres', 'absurdres']);
+  assert.match(r.prompt, /^1girl, solo, kiriko \(overwatch\), overwatch, overwatch 2,\n\n/);
+  assert.match(r.prompt, /\n\n3d, blender \(medium\)\n\nartist:m7194\n\nrating:explicit$/);
+
+  assert.equal(postIdFrom('https://danbooru.donmai.us/posts/1234567?q=kiriko'), '1234567');
+  assert.equal(postIdFrom('safebooru.donmai.us/posts/42'), '42');
+  assert.equal(postIdFrom(' 99 '), '99');
+  assert.equal(postIdFrom('https://example.com/posts/1'), null);
+});
+
+test('Danbooru post route fetches tags and refuses posts it should not import', async (t) => {
+  const posts = {
+    1: { id: 1, rating: 'q', tag_string_general: '1girl solo smile', tag_string_character: 'kiriko_(overwatch)', tag_string_copyright: 'overwatch', tag_string_artist: 'm7194', tag_string_meta: 'highres' },
+    2: { id: 2, rating: 'e', tag_string_general: '1girl loli', tag_string_character: '', tag_string_copyright: '', tag_string_artist: 'x', tag_string_meta: '' },
+  };
+  const dan = http.createServer((req, res) => {
+    const id = (req.url.match(/^\/posts\/(\d+)\.json/) || [])[1];
+    if (!posts[id]) { res.writeHead(404); return res.end('{}'); }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(posts[id]));
+  });
+  await new Promise((r) => dan.listen(0, '127.0.0.1', r));
+  process.env.NAI_DANBOORU_API = `http://127.0.0.1:${dan.address().port}`;
+  delete require.cache[require.resolve('../server')];
+  const { server } = require('../server');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); dan.close(); delete process.env.NAI_DANBOORU_API; });
+  const get = (post) => fetch(`http://127.0.0.1:${server.address().port}/api/danbooru-post?post=${encodeURIComponent(post)}`);
+
+  let r = await get('https://danbooru.donmai.us/posts/1');
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.deepEqual([j.id, j.rating, j.general, j.character, j.artist], [1, 'q', ['1girl', 'solo', 'smile'], ['kiriko_(overwatch)'], ['m7194']]);
+  assert.equal((await get('https://danbooru.donmai.us/posts/2')).status, 422);
+  assert.equal((await get('https://danbooru.donmai.us/posts/3')).status, 404);
+  assert.equal((await get('not a link')).status, 400);
+});

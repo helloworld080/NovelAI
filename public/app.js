@@ -624,6 +624,56 @@ function autogrow(ta) {
 }
 const growAll = () => document.querySelectorAll('#genForm textarea').forEach(autogrow);
 
+// ---------- import tags from a Danbooru post ----------
+function copyText(text) {
+  // navigator.clipboard only works on https or localhost; phones reach the app over plain http.
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+  const ok = document.execCommand('copy');
+  ta.remove();
+  return ok ? Promise.resolve() : Promise.reject(new Error('Copy not allowed'));
+}
+
+let promptBeforeImport = null;
+async function importFromDanbooru() {
+  const link = $('danbooruUrl').value.trim();
+  if (!link) { $('danbooruUrl').focus(); return; }
+  const btn = $('danbooruGo');
+  btn.disabled = true; btn.textContent = 'Getting…';
+  try {
+    const r = await fetch(`/api/danbooru-post?post=${encodeURIComponent(link)}`, { headers: authHeaders() });
+    const post = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(post.error || `HTTP ${r.status}`);
+    const { prompt, dropped } = NaiDanbooru.formatPost(post);
+    promptBeforeImport = $('prompt').value;
+    $('prompt').value = prompt;
+    $('prompt').dispatchEvent(new Event('input', { bubbles: true })); // saves, resizes, updates cost
+    $('danbooruImport').open = false;
+    setStatus(`Loaded the tags from Danbooru post #${escapeHtml(String(post.id))}.`
+      + (dropped.length ? ` <span class="muted">Left out: ${escapeHtml(dropped.join(', '))}.</span>` : '')
+      + ' <button type="button" class="small ghost" id="undoDanbooru">Undo</button>'
+      + ' <button type="button" class="small ghost" id="copyPrompt">Copy prompt</button>');
+    $('undoDanbooru').addEventListener('click', () => {
+      if (promptBeforeImport === null) return;
+      $('prompt').value = promptBeforeImport;
+      promptBeforeImport = null;
+      $('prompt').dispatchEvent(new Event('input', { bubbles: true }));
+      setStatus('Put your previous prompt back.');
+    });
+    $('copyPrompt').addEventListener('click', () => copyText($('prompt').value)
+      .then(() => { $('copyPrompt').textContent = 'Copied!'; })
+      .catch(() => { $('copyPrompt').textContent = 'Copy failed: select the text and copy it'; }));
+    if (narrow()) $('prompt').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    setStatus(`Couldn't import from Danbooru: ${escapeHtml(e.message)}`, true);
+    if (narrow()) $('status').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } finally {
+    btn.disabled = false; btn.textContent = 'Get tags';
+  }
+}
+
 // ---------- wiring ----------
 // Banner: "needs a restart" while the PC runs an old copy; once it has restarted, offer a page reload
 // (the page itself may have been updated too).
@@ -680,6 +730,8 @@ async function init() {
   });
   $('addChar').addEventListener('click', () => { addCharacter(); $('charSection').open = true; saveState(); });
 
+  $('danbooruGo').addEventListener('click', importFromDanbooru);
+  $('danbooruUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); importFromDanbooru(); } });
   $('importFile').addEventListener('change', (e) => { importFromImage(e.target.files[0]); e.target.value = ''; });
   const imp = $('importBtn');
   imp.addEventListener('dragover', (e) => { e.preventDefault(); imp.classList.add('drag'); });
