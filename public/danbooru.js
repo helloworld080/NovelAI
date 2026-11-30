@@ -69,45 +69,7 @@
       (post.artist || []).map((a) => `artist:${pretty(a)}`).join(', '),
       RATING[post.rating] ? `rating:${RATING[post.rating]}` : '',
     ].filter(Boolean);
-    return { prompt: blocks.join('\n\n'), dropped, sections, ...splitCharacters(post, sections, line) };
-  }
-
-  /**
-   * NovelAI character boxes (V4.5 / V5): the main prompt keeps the scene, each box describes one person.
-   * One character: their name, looks, clothes, body and pose go in Character 1 (starting with girl/boy).
-   * Several: Danbooru doesn't say which tag belongs to whom, so each box gets just the name and the
-   * descriptive tags stay in the main prompt.
-   */
-  function splitCharacters(post, sections, line) {
-    const names = (post.character || []).map(pretty);
-    const series = (post.copyright || []).map(pretty);
-    const counts = sections.who.filter((t) => !names.includes(t) && !series.includes(t));
-    const people = counts.reduce((n, t) => {
-      const m = t.match(/^(\d+)\+?(girl|boy|other)s?$/);
-      return n + (m ? Number(m[1]) : 0);
-    }, 0);
-    const tail = [
-      line(sections.setting), line(sections.light), sections.style.join(', '),
-      (post.artist || []).map((a) => `artist:${pretty(a)}`).join(', '),
-      RATING[post.rating] ? `rating:${RATING[post.rating]}` : '',
-    ];
-    const describe = [line(sections.look), line(sections.clothes), line(sections.body), line(sections.pose), line(sections.other)];
-
-    if (names.length <= 1 && people <= 1) {
-      const kind = counts.some((t) => /boy/.test(t)) ? 'boy' : counts.some((t) => /other/.test(t)) ? 'other' : 'girl';
-      const first = [kind, ...names].join(', ') + ',';
-      const box = [first, ...describe].filter(Boolean).join('\n\n').replace(/,$/, '');
-      return {
-        base: [line([...counts, ...series]), ...tail].filter(Boolean).join('\n\n'),
-        characters: [{ prompt: box }],
-        split: 'single',
-      };
-    }
-    return {
-      base: [line([...counts, ...series]), ...describe, ...tail].filter(Boolean).join('\n\n'),
-      characters: names.map((n) => ({ prompt: n })),
-      split: 'multiple',
-    };
+    return { prompt: blocks.join('\n\n'), dropped, sections };
   }
 
   /** Post id from a Danbooru link (any *.donmai.us address) or a bare number. */
