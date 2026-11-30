@@ -646,23 +646,37 @@ async function importFromDanbooru() {
     const r = await fetch(`/api/danbooru-post?post=${encodeURIComponent(link)}`, { headers: authHeaders() });
     const post = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(post.error || `HTTP ${r.status}`);
-    const { prompt, dropped } = NaiDanbooru.formatPost(post);
-    promptBeforeImport = $('prompt').value;
-    $('prompt').value = prompt;
+    const result = NaiDanbooru.formatPost(post);
+    const { dropped } = result;
+    // Character boxes only exist on V4.5 / V5.
+    const useBoxes = $('danbooruChars').checked && /^nai-diffusion-(4-5|5)(-|$)/.test(currentModel()) && result.characters.length > 0;
+    promptBeforeImport = { prompt: $('prompt').value, characters: readCharacters() };
+    $('prompt').value = useBoxes ? result.base : result.prompt;
+    if (useBoxes) {
+      $('characters').innerHTML = '';
+      result.characters.forEach((c) => addCharacter({ prompt: c.prompt, uc: '', x: 0.5, y: 0.5, enabled: true }));
+      $('charSection').open = true;
+    }
     $('prompt').dispatchEvent(new Event('input', { bubbles: true })); // saves, resizes, updates cost
     $('danbooruImport').open = false;
-    setStatus(`Loaded the tags from Danbooru post #${escapeHtml(String(post.id))}.`
+    const where = !useBoxes ? ''
+      : result.split === 'single' ? ' The character\'s tags are in Character 1.'
+      : ` ${result.characters.length} characters each got a box with their name. Danbooru doesn't say which tags belong to whom, so move their looks, clothes and pose from the prompt into their boxes.`;
+    setStatus(`Loaded the tags from Danbooru post #${escapeHtml(String(post.id))}.${escapeHtml(where)}`
       + (dropped.length ? ` <span class="muted">Left out: ${escapeHtml(dropped.join(', '))}.</span>` : '')
       + ' <button type="button" class="small ghost" id="undoDanbooru">Undo</button>'
-      + ' <button type="button" class="small ghost" id="copyPrompt">Copy prompt</button>');
+      + ' <button type="button" class="small ghost" id="copyPrompt">Copy all tags</button>');
     $('undoDanbooru').addEventListener('click', () => {
       if (promptBeforeImport === null) return;
-      $('prompt').value = promptBeforeImport;
+      $('prompt').value = promptBeforeImport.prompt;
+      $('characters').innerHTML = '';
+      promptBeforeImport.characters.forEach(addCharacter);
       promptBeforeImport = null;
       $('prompt').dispatchEvent(new Event('input', { bubbles: true }));
       setStatus('Put your previous prompt back.');
     });
-    $('copyPrompt').addEventListener('click', () => copyText($('prompt').value)
+    // Everything in one block (character tags included), for pasting into other generators.
+    $('copyPrompt').addEventListener('click', () => copyText(result.prompt)
       .then(() => { $('copyPrompt').textContent = 'Copied!'; })
       .catch(() => { $('copyPrompt').textContent = 'Copy failed: select the text and copy it'; }));
     if (narrow()) $('prompt').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -731,6 +745,8 @@ async function init() {
   $('addChar').addEventListener('click', () => { addCharacter(); $('charSection').open = true; saveState(); });
 
   $('danbooruGo').addEventListener('click', importFromDanbooru);
+  $('danbooruChars').checked = store.get('nai.danbooruChars', true);
+  $('danbooruChars').addEventListener('change', () => store.set('nai.danbooruChars', $('danbooruChars').checked));
   $('danbooruUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); importFromDanbooru(); } });
   $('importFile').addEventListener('change', (e) => { importFromImage(e.target.files[0]); e.target.value = ''; });
   const imp = $('importBtn');

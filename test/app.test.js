@@ -663,3 +663,25 @@ test('Danbooru post route fetches tags and refuses posts it should not import', 
   assert.equal((await get('https://danbooru.donmai.us/posts/3')).status, 404);
   assert.equal((await get('not a link')).status, 400);
 });
+
+test('Danbooru import splits character tags into Character boxes', () => {
+  const { formatPost } = require('../public/danbooru');
+  const one = formatPost({
+    rating: 'e', artist: ['m7194'], copyright: ['overwatch'], character: ['kiriko_(overwatch)'], meta: ['blender_(medium)'],
+    general: '1girl solo green_hair kimono breasts_out looking_back outdoors sunlight'.split(' '),
+  });
+  assert.equal(one.split, 'single');
+  assert.equal(one.base, '1girl, solo, overwatch,\n\noutdoors,\n\nsunlight,\n\nblender (medium)\n\nartist:m7194\n\nrating:explicit');
+  assert.deepEqual(one.characters, [{ prompt: 'girl, kiriko (overwatch),\n\ngreen hair,\n\nkimono,\n\nbreasts out,\n\nlooking back' }]);
+
+  const boy = formatPost({ rating: 's', artist: [], copyright: [], character: [], meta: [], general: ['1boy', 'solo', 'black_hair'] });
+  assert.equal(boy.characters[0].prompt, 'boy,\n\nblack hair');
+
+  const two = formatPost({
+    rating: 'q', artist: ['a'], copyright: ['overwatch'], character: ['kiriko_(overwatch)', 'mercy_(overwatch)'], meta: [],
+    general: '2girls green_hair blonde_hair kimono labcoat outdoors'.split(' '),
+  });
+  assert.equal(two.split, 'multiple');
+  assert.deepEqual(two.characters, [{ prompt: 'kiriko (overwatch)' }, { prompt: 'mercy (overwatch)' }]);
+  assert.match(two.base, /^2girls, overwatch,\n\ngreen hair, blonde hair,\n\nkimono, labcoat,\n\noutdoors,\n\nartist:a\n\nrating:questionable$/);
+});
